@@ -1,0 +1,29 @@
+DoKo – Doppelkopf: eigene Installation
+======================================
+
+Inhalt dieses Ordners
+  index.html             die App (Spiel, Computergegner, Online-Tisch)
+  manifest.webmanifest   App-Name und Symbol für den Home-Bildschirm
+  sw.js                  Offline-Speicher (Spiel gegen Computer geht auch ohne Internet)
+  icon-*.png             App-Symbole
+
+Hochladen (eine Variante reicht)
+  A) Netlify Drop:  app.netlify.com/drop öffnen, den ganzen Ordner "doko-app" hineinziehen.
+     Danach "Claim" bzw. kostenlos registrieren, sonst wird die Seite nach kurzer Zeit gelöscht.
+  B) Cloudflare:    cloudflare.com/drop öffnen, Ordner oder ZIP hineinziehen, dann "Claim".
+  C) GitHub Pages:  Repository anlegen, alle Dateien hochladen,
+     Settings > Pages > Branch "main" / Ordner "/ (root)" > Save.
+
+Auf dem iPhone/iPad
+  Adresse in Safari öffnen > Teilen > "Zum Home-Bildschirm".
+
+Online-Tisch
+  Läuft standardmäßig über den öffentlichen MQTT-Server von HiveMQ (Ersatz: EMQX).
+  Wer den Tischcode kennt, könnte dort mitlesen. Für einen eigenen, privaten Server:
+  kostenlosen HiveMQ-Cloud-Zugang anlegen und in der App unter
+  Einstellungen > Online-Tisch Adresse (wss://…:8884/mqtt), Benutzer und Passwort eintragen –
+  bei allen Mitspielern gleich.
+  Der Gastgeber rechnet das Spiel: sein Bildschirm sollte während des Abends an bleiben.
+
+Updates
+  Neue index.html hochladen (gleicher Weg). Die App lädt die neue Version beim nächsten Öffnen.
