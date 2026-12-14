@@ -129,6 +129,7 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
 .bub.t::after{left:calc(50% - 5px);top:-4px}.bub.tl::after{left:34px}.bub.tr::after{left:auto;right:34px}.bub.b::after{left:22px;bottom:-4px}
 @keyframes bpop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 #bTalk{padding:8px 10px}
+#bVoice{padding:8px 10px}#bVoice.vcoff{opacity:.6}#bVoice.vclive{background:#1f7a46;border-color:#4ade80}#bVoice.vcmute{background:#7a1f1f;border-color:#f87171}
 .talk{display:flex;flex-direction:column;gap:8px;margin-top:8px}.talk button{text-align:left}
 #chick{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.6);transition:opacity .3s;padding:20px;text-align:center}
 #chick.out{opacity:0}
@@ -198,6 +199,7 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
   <div id="bar">
     <div class="me" id="me"></div>
     <button id="bAnn" class="ann" style="visibility:hidden">Re</button>
+    <button id="bVoice" class="vcoff" style="display:none" aria-label="Sprachchat">🎙️</button>
     <button id="bTalk" aria-label="Sprüche">💬</button>
     <button id="bLast">Letzter Stich</button>
   </div>
@@ -399,7 +401,7 @@ const isSoloScored=()=>G.mode.kind==='solo'||(G.mode.kind==='hochzeit'&&G.mode.a
 function modeLabel(){
   if(!G)return'';const m=G.mode;
   if(G.phase==='vorbehalt')return'Vorbehalte';
-  if(G.phase==='armut')return'Armut '+nm(G.arm.player);
+  if(G.phase==='armut'){const ap=G.arm?G.arm.player:G.armP;return ap==null?'Armut':'Armut '+nm(ap)}
   if(m.kind==='normal')return'Normalspiel';
   if(m.kind==='ramsch')return'Ramsch';
   if(m.kind==='sau')return'Schwarze Sau – jeder für sich';
@@ -1099,6 +1101,7 @@ function isAwaySeat(p){if(!MP)return false;if(MP.role==='host')return!!(MP.away&
 function seatChips(p,kp){
   let h='';
   if(isAwaySeat(p))h+='<span class="chip ann">📴 weg</span>';
+  h+=vcChip(p);
   if(G.dealer===p)h+='<span class="chip dealer">Geber</span>';
   if(G.hz&&G.hz.player===p&&G.phase!=='vorbehalt')h+='<span class="chip hz">Hochzeit</span>';
   if(G.annBy[p])h+=`<span class="chip ${G.party[p]}">${G.party[p]}!</span>`+(G.annBy[p]>1?`<span class="chip ann">${ANNSHORT[G.annBy[p]]}</span>`:'');
@@ -1120,6 +1123,7 @@ function render(){
       `<div class="row backs"><span class="back"></span>${G.hands[p].length}<span style="opacity:.75">· ${won(p)} St. · ${tot[p]>0?'+':''}${tot[p]} P.</span></div>`;
   }
   $('#bar').className=G.phase==='play'&&G.turn===0&&G.trick.length<4?'turn':'';
+  vcBtn();
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
   // Stich
   renderTrick();
@@ -1512,11 +1516,115 @@ async function publishNow(){
   await MP.room.presence({s:sn}).catch(()=>{});
 }
 async function leaveMP(){
-  const m=MP;MP=null;clearTimeout(timer);
+  vcStop();const m=MP;MP=null;clearTimeout(timer);
   try{if(m&&m.role==='host')await m.room.presence({s:{h:1,closed:1,code:m.code,v:(m.v||0)+1}})}catch(e){}
   try{if(m)setTimeout(()=>m.room.leave().catch(()=>{}),400)}catch(e){}
   G=null;E=null;load();_ctxKey='';if(G)render();showStart();
 }
+// ---------- Sprachchat (WebRTC, Signalisierung über die Präsenz) ----------
+const VC={on:false,muted:false,stream:null,pcs:{},out:{},dead:{},audio:{},muteP:{},an:{},chars:{},mchar:{},talk:[false,false,false,false],unsub:null,ac:null,tick:null};
+const vcOK=()=>!IN_CLAUDE&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.RTCPeerConnection);
+function iceServers(){const a=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}];
+  if(S.turnUrl&&S.turnUrl.trim())a.push({urls:S.turnUrl.split(',').map(x=>x.trim()).filter(Boolean),username:S.turnUser||'',credential:S.turnPass||''});return a}
+function vcMe(){if(!MP||!MP.room)return null;const m=MP.room.peers().find(p=>p.isMe);return m?m.peer:null}
+function vcPub(){if(!MP||!VC.on)return;MP.room.presence({vc:{m:VC.muted?1:0,c:MP.myChar},rtc:VC.out}).catch(()=>{})}
+async function vcGetMic(){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
+async function vcStart(){
+  if(!MP||VC.on)return;
+  if(!vcOK()){toast(IN_CLAUDE?'Sprachchat geht nur in der installierten Web-App (GitHub-Version).':'Sprachchat wird von diesem Browser nicht unterstützt.');return}
+  try{VC.ac=VC.ac||new(window.AudioContext||window.webkitAudioContext)();VC.ac.resume&&VC.ac.resume()}catch(e){VC.ac=null}
+  try{VC.stream=await vcGetMic()}catch(e){toast('Kein Zugriff aufs Mikrofon – bitte in den Einstellungen erlauben.');return}
+  if(!MP){VC.stream.getTracks().forEach(t=>t.stop());VC.stream=null;return}
+  VC.on=true;VC.muted=false;VC.out={};VC.dead={};
+  vcMeter('me',VC.stream);
+  const u=MP.room.onPeers(vcPeers);VC.unsub=typeof u==='function'?u:null;
+  vcPub();vcBtn();if(G)render();toast('🎙️ Sprachchat an – du bist zu hören.');
+}
+function vcStop(){
+  if(!VC.on&&!VC.stream)return;
+  Object.keys(VC.pcs).forEach(id=>vcClose(id));Object.keys(VC.audio).forEach(id=>vcClose(id));
+  if(VC.stream)VC.stream.getTracks().forEach(t=>t.stop());VC.stream=null;VC.on=false;VC.out={};VC.an={};VC.chars={};VC.mchar={};
+  if(VC.unsub)try{VC.unsub()}catch(e){}VC.unsub=null;
+  if(MP&&MP.room)MP.room.presence({vc:null,rtc:null}).catch(()=>{});
+  VC.talk=[false,false,false,false];vcStyle();vcBtn();if(G)try{render()}catch(e){}
+}
+function vcToggleMute(){if(!VC.on)return;VC.muted=!VC.muted;VC.stream&&VC.stream.getAudioTracks().forEach(t=>t.enabled=!VC.muted);vcPub();vcBtn();if(G)render()}
+function vcClose(id,keep){const st=VC.pcs[id];if(st){clearTimeout(st.t);try{st.pc.close()}catch(e){}delete VC.pcs[id]}
+  if(!keep){const a=VC.audio[id];if(a){try{a.srcObject=null;a.remove()}catch(e){}delete VC.audio[id]}delete VC.out[id];delete VC.an[id]}}
+function vcNewPC(id,s){
+  vcClose(id,true);
+  const pc=new RTCPeerConnection({iceServers:iceServers()});const st={pc,s,ans:false,t:null};VC.pcs[id]=st;
+  VC.stream.getTracks().forEach(t=>pc.addTrack(t,VC.stream));
+  pc.ontrack=e=>{let a=VC.audio[id];if(!a){a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.style.display='none';document.body.appendChild(a);VC.audio[id]=a}
+    const ms=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);a.srcObject=ms;a.muted=!!VC.muteP[id];a.play().catch(()=>{});vcMeter(id,ms)};
+  pc.onconnectionstatechange=()=>{if(VC.pcs[id]!==st)return;const cs=pc.connectionState;
+    if(cs==='connected'){clearTimeout(st.t);st.t=null}
+    else if(cs==='failed')vcFail(id);
+    else if(cs==='disconnected'){clearTimeout(st.t);st.t=setTimeout(()=>{if(VC.pcs[id]===st&&pc.connectionState!=='connected')vcFail(id)},6000)}};
+  // Falls die Verbindung gar nicht zustande kommt
+  st.t=setTimeout(()=>{if(VC.pcs[id]===st&&pc.connectionState!=='connected')vcFail(id)},20000);
+  return st;
+}
+function vcGather(pc){return new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);
+  pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})})}
+async function vcOffer(id,s){const st=vcNewPC(id,s);const pc=st.pc;
+  try{await pc.setLocalDescription(await pc.createOffer());await vcGather(pc);if(VC.pcs[id]!==st)return;
+    VC.out[id]={t:'o',s:st.s,sdp:pc.localDescription.sdp};vcPub()}catch(e){console.warn('vc offer',e)}}
+async function vcAnswer(id,r){const st=vcNewPC(id,r.s);st.ans=true;const pc=st.pc;
+  try{await pc.setRemoteDescription({type:'offer',sdp:r.sdp});await pc.setLocalDescription(await pc.createAnswer());await vcGather(pc);if(VC.pcs[id]!==st)return;
+    VC.out[id]={t:'a',s:st.s,sdp:pc.localDescription.sdp};vcPub()}catch(e){console.warn('vc answer',e);vcFail(id)}}
+function vcFail(id){if(!VC.on)return;const me=vcMe();const st=VC.pcs[id];
+  if(me&&me<id){vcOffer(id,Date.now())}
+  else{const s=st?st.s:0;VC.dead[id]=s;vcClose(id,true);VC.out[id]={t:'r',s};vcPub()}}
+function vcPeers(ch){
+  if(!VC.on||!MP)return;const me=vcMe();if(!me)return;
+  const live={};
+  for(const pe of ch.peers){if(pe.isMe)continue;const pr=pe.presence||{};if(!pr.vc||typeof pr.vc!=='object')continue;live[pe.peer]=pr;
+    const r=pr.rtc&&typeof pr.rtc==='object'?pr.rtc[me]:null;const st=VC.pcs[pe.peer];
+    if(me<pe.peer){
+      if(!st)vcOffer(pe.peer,Date.now());
+      else if(r&&r.t==='a'&&r.s===st.s&&!st.ans&&typeof r.sdp==='string'){st.ans=true;st.pc.setRemoteDescription({type:'answer',sdp:r.sdp}).catch(()=>vcFail(pe.peer))}
+      else if(r&&r.t==='r'&&r.s===st.s)vcOffer(pe.peer,Date.now());
+    }else if(r&&r.t==='o'&&typeof r.sdp==='string'&&(!st||st.s!==r.s)&&VC.dead[pe.peer]!==r.s)vcAnswer(pe.peer,r);
+  }
+  for(const id of new Set(Object.keys(VC.pcs).concat(Object.keys(VC.audio))))if(!live[id])vcClose(id);
+  const chars={},mchar={};for(const id in live){const c=live[id].vc.c;if(Number.isInteger(c)&&c>=0&&c<4){chars[id]=c;mchar[c]=live[id].vc.m?1:0}}
+  const changed=JSON.stringify(mchar)!==JSON.stringify(VC.mchar);VC.chars=chars;VC.mchar=mchar;if(changed&&G)render();
+}
+function vcMeter(id,stream){if(!VC.ac)return;try{const src=VC.ac.createMediaStreamSource(stream);const an=VC.ac.createAnalyser();an.fftSize=512;src.connect(an);VC.an[id]=an}catch(e){}
+  if(!VC.tick)VC.tick=setInterval(vcLevels,160)}
+function vcLevels(){if(!VC.on||!MP){clearInterval(VC.tick);VC.tick=null;return}
+  const buf=new Uint8Array(512);const t=[false,false,false,false];
+  for(const id in VC.an){const ch=id==='me'?(VC.muted?null:MP.myChar):VC.chars[id];if(ch==null||(id!=='me'&&VC.muteP[id]))continue;
+    VC.an[id].getByteTimeDomainData(buf);let m=0;for(let i=0;i<buf.length;i++){const v=Math.abs(buf[i]-128);if(v>m)m=v}
+    if(m>12)t[(ch-MP.myChar+4)%4]=true}
+  if(t.join()!==VC.talk.join()){VC.talk=t;vcStyle()}}
+function vcStyle(){let el=document.getElementById('vcst');if(!el){el=document.createElement('style');el.id='vcst';document.head.appendChild(el)}
+  let css='';VC.talk.forEach((t,p)=>{if(t)css+=(p===0?'#me .av':'#s'+p+' .av')+'{border-color:#4ade80!important;box-shadow:0 0 0 3px rgba(74,222,128,.75),0 0 16px rgba(74,222,128,.85)!important}'});el.textContent=css}
+function vcChip(p){if(!VC.on||!MP)return'';const c=(MP.myChar+p)%4;if(p===0)return VC.muted?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>';
+  const m=VC.mchar[c];if(m==null)return'';const id=Object.keys(VC.chars).find(k=>VC.chars[k]===c);
+  return m||VC.muteP[id]?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>'}
+function vcBtn(){const b=document.getElementById('bVoice');if(!b)return;const show=!!MP&&vcOK();b.style.display=show?'':'none';if(!show)return;
+  b.className=VC.on?(VC.muted?'vcmute':'vclive'):'vcoff';b.textContent=VC.on&&VC.muted?'🔇':'🎙️';
+  b.setAttribute('aria-label',VC.on?(VC.muted?'Mikro an':'Stummschalten'):'Sprachchat starten')}
+function showVoice(){
+  if(!vcOK()){openModal(`<h2>🎙️ Sprachchat</h2><p>${IN_CLAUDE?'Der Sprachchat funktioniert nur in der Web-App über GitHub (dort darf die App aufs Mikrofon zugreifen), nicht innerhalb von Claude.':'Dieser Browser unterstützt keinen Sprachchat.'}</p><div class="btns"><button class="primary" data-act="x">OK</button></div>`);bindActs({x:resume});return}
+  if(!VC.on){openModal(`<h2>🎙️ Sprachchat</h2><p>Alle am Tisch, die den Sprachchat starten, hören und sprechen miteinander. Dein Mikro bleibt an, bis du es mit dem 🎙️-Knopf stummschaltest.</p><p style="font-size:13px;opacity:.7">Kopfhörer sind nicht nötig – Echo wird unterdrückt. Wechselst du die App, ist dein Ton kurz weg und verbindet sich danach neu.</p><div class="btns"><button data-act="x">Abbrechen</button><button class="primary" data-act="go">Sprachchat starten</button></div>`);
+    bindActs({x:resume,go:()=>{resume();vcStart()}});return}
+  const rows=Object.keys(VC.chars).map(id=>{const c=VC.chars[id];return`<div><span class="who"><img class="av sm" src="${AV[c]}" alt="">${esc(charName(c))}${VC.mchar[c]?' <small style="opacity:.6">(hat sich stumm geschaltet)</small>':''}</span><button data-act="mp1" data-id="${esc(id)}">${VC.muteP[id]?'🔇 Stumm':'🔊 Hören'}</button></div>`}).join('')||'<p style="opacity:.7">Noch niemand sonst im Sprachchat.</p>';
+  openModal(`<h2>🎙️ Sprachchat</h2><div class="lines">${rows}</div><div class="btns" style="flex-direction:column"><button data-act="mute">${VC.muted?'🎙️ Mikro wieder an':'🔇 Mich stummschalten'}</button><button data-act="stop">Sprachchat beenden</button><button class="primary" data-act="x">Fertig</button></div>`);
+  bindActs({x:resume,mute:()=>{vcToggleMute();showVoice()},stop:()=>{vcStop();resume()},
+    mp1:b=>{const id=b.dataset.id;VC.muteP[id]=!VC.muteP[id];const a=VC.audio[id];if(a)a.muted=!!VC.muteP[id];showVoice();if(G)render()}});
+}
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState!=='visible'||!VC.on||!VC.stream)return;
+  try{VC.ac&&VC.ac.resume&&VC.ac.resume()}catch(e){}
+  Object.values(VC.audio).forEach(a=>a.play().catch(()=>{}));
+  const tr=VC.stream.getAudioTracks()[0];
+  if(!tr||tr.readyState==='ended'){try{const ns=await vcGetMic();const nt=ns.getAudioTracks()[0];nt.enabled=!VC.muted;VC.stream=ns;
+      Object.values(VC.pcs).forEach(st=>st.pc.getSenders().forEach(s=>{if(s.track&&s.track.kind==='audio'||!s.track)s.replaceTrack(nt).catch(()=>{})}));delete VC.an.me;vcMeter('me',ns)}
+    catch(e){toast('Mikrofon getrennt – tippe auf 🎙️, um wieder einzusteigen.');vcStop()}}
+});
 // ---------- Mitspieler ----------
 function joinTable(){
   openModal(`<h2>Tisch beitreten</h2><p>Gib den 4-stelligen Tischcode ein:</p>
@@ -1550,7 +1658,7 @@ function onClientPeers(ch){
       if(typeof blob==='string'&&blob.startsWith('P:'))mine=JSON.parse(blob.slice(2));else if(blob){const k=await clientKey(sn.hk);if(k)mine=await unseal(k,blob)}}}}catch(e){console.error(e)}
     try{clientApply(sn,mine)}catch(e){console.error(e)}});
 }
-function hostGone(){const m=MP;MP=null;try{m&&m.room.leave().catch(()=>{})}catch(e){}
+function hostGone(){vcStop();const m=MP;MP=null;try{m&&m.room.leave().catch(()=>{})}catch(e){}
   openModal('<h2>Tisch geschlossen</h2><p>Der Gastgeber hat den Tisch verlassen.</p><div class="btns"><button class="primary" data-act="x">OK</button></div>');
   bindActs({x:()=>{G=null;E=null;load();_ctxKey='';if(G)render();showStart()}});}
 function clientApply(sn,own){
@@ -1719,7 +1827,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-14 · v17';
+const APP_VERSION='2026-12-14 · v18';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
@@ -1733,11 +1841,11 @@ function showMenu(){
     <button data-act="block">📋 Block</button>
     <button data-act="install">📱 Als App installieren</button>
     <button data-act="upd">⬇️ Neueste Version laden</button>
-    ${MP?(isHostMP()?'<button data-act="lobby">👥 Tisch & Code anzeigen</button>'+(Object.keys(MP.away||{}).length?'<button data-act="takeover">🤖 Computer für Abwesende spielen lassen</button>':''):'')+'<button data-act="leave">🚪 Online-Tisch verlassen</button>':'<button data-act="mp">🏠 Hauptmenü (Spielmodus wählen)</button><button data-act="newe">🔄 Neuen Abend starten</button>'}
+    ${MP?(isHostMP()?'<button data-act="lobby">👥 Tisch & Code anzeigen</button>'+(Object.keys(MP.away||{}).length?'<button data-act="takeover">🤖 Computer für Abwesende spielen lassen</button>':''):'')+'<button data-act="voice">🎙️ Sprachchat</button><button data-act="leave">🚪 Online-Tisch verlassen</button>':'<button data-act="mp">🏠 Hauptmenü (Spielmodus wählen)</button><button data-act="newe">🔄 Neuen Abend starten</button>'}
     <button class="primary" data-act="x">Weiterspielen</button></div><p style="text-align:center;opacity:.5;font-size:11px;margin-top:10px">Version ${APP_VERSION}</p>`;
   openModal(h);
   bindActs({takeover:()=>{for(const k of Object.keys(MP.away)){const st=seatOfChar(+k);MP.seatPeer[st]=null;delete MP.taken[k];delete MP.away[k];toast(charName(+k)+' wird jetzt vom Computer gespielt.',true)}
-      closeModal();publish();if(G.phase==='vorbehalt')tryResolve();else if(G.pend)pendStep();else step()},upd:forceUpdate,set:showSettings,rules:showRules,block:()=>showScore(),install:showInstall,x:resume,mp:showStart,lobby:showLobby,
+      closeModal();publish();if(G.phase==='vorbehalt')tryResolve();else if(G.pend)pendStep();else step()},upd:forceUpdate,set:showSettings,rules:showRules,block:()=>showScore(),install:showInstall,x:resume,mp:showStart,lobby:showLobby,voice:showVoice,
     leave:()=>openConfirm(isHostMP()?'Tisch schließen? Deine Freunde fliegen raus.':'Den Online-Tisch verlassen?',leaveMP),
     newe:()=>openConfirm('Den laufenden Abend verwerfen und neu beginnen?',startNewEvening)});
 }
@@ -1790,7 +1898,7 @@ function showSettings(){
     Object.keys(SOLOS).map(k=>cb('solo_'+k,s.solos[k],SOLOS[k])).join('')+cb('soloistLeads',s.soloistLeads,'Solist spielt aus')+cb('feigheit',s.feigheit!==false,'Feigheit','Über 210 Augen ohne Re/Kontra oder schwarz ohne „keine 90“: Punkte gehen an die Gegner')+cb('pflichtsolo',s.pflichtsolo,'Pflichtsolo','Jeder muss pro Abend ein Solo spielen; offene Soli werden in einer Zusatzrunde nachgeholt')+cb('armut',s.armut,'Armut erlaubt','Mit höchstens 3 Trümpfen nur die Trümpfe abgeben')+cb('ramsch',s.ramsch,'Ramsch, wenn niemand die Armut nimmt','Sonst wird neu gegeben')+cb('sau',s.sau,'Schwarze Sau nach einem 0-Punkte-Spiel','Jeder für sich; wer die 2. ♠D im Stich hat, spielt ein Solo nach Wahl');
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
-  if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label>`;
+  if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label><h3>Sprachchat (optional)</h3><p style="font-size:13px;opacity:.7">Nur nötig, wenn ihr euch im Mobilfunknetz nicht hört: TURN-Server (z. B. kostenloser Metered-Zugang). Alle am Tisch sollten dasselbe eintragen.</p><label class="opt"><span>TURN-Adresse(n)</span><input type="text" id="turnUrl" placeholder="turn:…:443?transport=tcp" value="${esc(s.turnUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="turnUser" value="${esc(s.turnUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="turnPass" value="${esc(s.turnPass||'')}"></label>`;
   h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
     `<label class="opt"><span>Tempo der Mitspieler</span><select id="speed"><option value="slow" ${s.speed==='slow'?'selected':''}>Gemütlich</option><option value="normal" ${s.speed==='normal'?'selected':''}>Normal</option><option value="fast" ${s.speed==='fast'?'selected':''}>Schnell</option></select></label>`;
   h+=`<div class="btns"><button data-act="reset">Standard</button>${HOME}<button data-act="x">← Zurück</button><button class="primary" data-act="save">Speichern</button></div>`;
@@ -1803,7 +1911,7 @@ function showSettings(){
     for(const k of['feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
-    S.speed=g('speed').value;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}S.banter=g('banter').value;
+    S.speed=g('speed').value;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
     for(const k of Object.keys(SOLOS))S.solos[k]=g('solo_'+k).checked;
     for(const k of Object.keys(S.sonder))S.sonder[k]=g('sp_'+k).checked;
     if(G&&!E.games.length&&G.phase==='vorbehalt'){G.R.avatars=S.avatars.slice()}
@@ -1817,6 +1925,7 @@ $('#hand').addEventListener('click',e=>{const c=e.target.closest('.card');if(c){
 $('#bAnn').addEventListener('click',onAnn);
 $('#bLast').addEventListener('click',()=>showLast(false));
 $('#bTalk').addEventListener('click',showTalk);
+$('#bVoice').addEventListener('click',()=>{if(!VC.on)showVoice();else vcToggleMute()});
 $('#bMenu').addEventListener('click',showMenu);
 $('#bScore').addEventListener('click',()=>showScore(G&&G.phase==='done'));
 window.addEventListener('resize',layoutHand);
