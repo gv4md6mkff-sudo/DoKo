@@ -1626,7 +1626,7 @@ function vcStyle(){let el=document.getElementById('vcst');if(!el){el=document.cr
 function vcChip(p){if(!VC.on||!MP)return'';const c=(MP.myChar+p)%4;if(p===0)return VC.muted?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>';
   const m=VC.mchar[c];if(m==null)return'';const id=Object.keys(VC.chars).find(k=>VC.chars[k]===c);
   return m||VC.muteP[id]?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>'}
-function vcBtn(){const b=document.getElementById('bVoice');if(!b)return;const show=!!MP&&vcOK();b.style.display=show?'':'none';if(!show)return;
+function vcBtn(){const b=document.getElementById('bVoice');if(!b)return;const show=!!MP;b.style.display=show?'':'none';if(!show)return;
   b.className=VC.on?(VC.muted?'vcmute':'vclive'):'vcoff';b.textContent=VC.on&&VC.muted?'🔇':'🎙️';
   b.setAttribute('aria-label',VC.on?(VC.muted?'Mikro an':'Stummschalten'):'Sprachchat starten')}
 function showVoice(){
@@ -1849,7 +1849,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-14 · v19';
+const APP_VERSION='2026-12-14 · v20';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
