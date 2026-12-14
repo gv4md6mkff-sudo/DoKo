@@ -130,7 +130,8 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
 .bub.t::after{left:calc(50% - 5px);top:-4px}.bub.tl::after{left:34px}.bub.tr::after{left:auto;right:34px}.bub.b::after{left:22px;bottom:-4px}
 @keyframes bpop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 #bTalk{padding:8px 10px}
-#bVoice{padding:8px 10px}#bVoice.vcoff{opacity:.6}#bVoice.vclive{background:#1f7a46;border-color:#4ade80}#bVoice.vcmute{background:#7a1f1f;border-color:#f87171}
+#bVoice,#bCam{padding:8px 10px}#bVoice.vcoff,#bCam.vcoff{opacity:.6}#bVoice.vclive,#bCam.vclive{background:#1f7a46;border-color:#4ade80}#bVoice.vcmute{background:#7a1f1f;border-color:#f87171}
+video.av.vid{object-fit:cover;background:#000;width:64px;height:64px}video.av.vid.self{transform:scaleX(-1)}#me video.av.vid{width:44px;height:44px}
 .talk{display:flex;flex-direction:column;gap:8px;margin-top:8px}.talk button{text-align:left}
 #chick{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.6);transition:opacity .3s;padding:20px;text-align:center}
 #chick.out{opacity:0}
@@ -202,6 +203,7 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
     <div class="me" id="me"></div>
     <button id="bAnn" class="ann" style="display:none">Re</button>
     <button id="bVoice" class="vcoff" style="display:none" aria-label="Sprachchat">🎙️</button>
+    <button id="bCam" class="vcoff" style="display:none" aria-label="Kamera">📷</button>
     <button id="bTalk" aria-label="Sprüche">💬</button>
     <button id="bLast">Letzter Stich</button>
   </div>
@@ -1127,6 +1129,7 @@ function render(){
   $('#bar').className=G.phase==='play'&&G.turn===0&&G.trick.length<4?'turn':'';
   vcBtn();placeToast();
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
+  vcAttach();
   // Stich
   renderTrick();
   let msg='';
@@ -1544,12 +1547,30 @@ async function leaveMP(){
   G=null;E=null;load();_ctxKey='';if(G)render();showStart();
 }
 // ---------- Sprachchat (WebRTC, Signalisierung über die Präsenz) ----------
-const VC={on:false,muted:false,stream:null,pcs:{},out:{},dead:{},audio:{},muteP:{},an:{},chars:{},mchar:{},talk:[false,false,false,false],unsub:null,ac:null,tick:null};
+const VC={cam:null,vid:{},vel:{},vchar:{},on:false,muted:false,stream:null,pcs:{},out:{},dead:{},audio:{},muteP:{},an:{},chars:{},mchar:{},talk:[false,false,false,false],unsub:null,ac:null,tick:null};
 const vcOK=()=>!IN_CLAUDE&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.RTCPeerConnection);
 function iceServers(){const a=[{urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']}];
   if(S.turnUrl&&S.turnUrl.trim())a.push({urls:S.turnUrl.split(',').map(x=>x.trim()).filter(Boolean),username:S.turnUser||'',credential:S.turnPass||''});return a}
 function vcMe(){if(!MP||!MP.room)return null;const m=MP.room.peers().find(p=>p.isMe);return m?m.peer:null}
-function vcPub(){if(!MP||!VC.on)return;MP.room.presence({vc:{m:VC.muted?1:0,c:MP.myChar},rtc:VC.out}).catch(()=>{})}
+function vcPub(){if(!MP||!VC.on)return;MP.room.presence({vc:{m:VC.muted?1:0,c:MP.myChar,v:VC.cam?1:0},rtc:VC.out}).catch(()=>{})}
+const camTrack=()=>VC.cam?VC.cam.getVideoTracks()[0]||null:null;
+async function vcGetCam(){return navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:240},height:{ideal:240},frameRate:{ideal:15,max:20}}})}
+function vcLimit(st){try{const sd=st.vt&&st.vt.sender;if(!sd||!sd.getParameters)return;const pr=sd.getParameters();if(!pr.encodings||!pr.encodings.length)pr.encodings=[{}];
+  pr.encodings[0].maxBitrate=180000;pr.encodings[0].maxFramerate=15;sd.setParameters(pr).catch(()=>{})}catch(e){}}
+function vcSetVideo(t){for(const st of Object.values(VC.pcs))if(st.vt){st.vt.sender.replaceTrack(t).catch(()=>{});vcLimit(st)}}
+async function vcCam(){
+  if(!VC.on)return;
+  if(VC.cam){VC.cam.getTracks().forEach(t=>t.stop());VC.cam=null;vcSetVideo(null)}
+  else{try{VC.cam=await vcGetCam()}catch(e){toast('Kein Zugriff auf die Kamera – bitte in den Einstellungen erlauben.');return}
+    if(!VC.on){VC.cam.getTracks().forEach(t=>t.stop());VC.cam=null;return}vcSetVideo(camTrack())}
+  vcPub();vcBtn();if(G)render();
+}
+function vcAttach(){if(!VC.on||!MP)return;
+  const place=(p,stream,self)=>{const host=p===0?$('#me'):$('#s'+p);if(!host)return;const img=host.querySelector('img.av');if(!img)return;
+    let v=VC.vel[p];if(!v){v=document.createElement('video');v.autoplay=true;v.muted=true;v.setAttribute('playsinline','');v.setAttribute('muted','');v.playsInline=true;VC.vel[p]=v}
+    if(v.srcObject!==stream)v.srcObject=stream;v.className=img.className+' vid'+(self?' self':'');img.replaceWith(v);v.play().catch(()=>{})};
+  if(VC.cam)place(0,VC.cam,true);
+  for(const id in VC.chars){const c=VC.chars[id];if(!VC.vchar[c]||!VC.vid[id])continue;place((c-MP.myChar+4)%4,VC.vid[id],false)}}
 async function vcGetMic(){return navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
 async function vcStart(){
   if(!MP||VC.on)return;
@@ -1565,22 +1586,24 @@ async function vcStart(){
 function vcStop(){
   if(!VC.on&&!VC.stream)return;
   Object.keys(VC.pcs).forEach(id=>vcClose(id));Object.keys(VC.audio).forEach(id=>vcClose(id));
-  if(VC.stream)VC.stream.getTracks().forEach(t=>t.stop());VC.stream=null;VC.on=false;VC.out={};VC.an={};VC.chars={};VC.mchar={};
+  if(VC.stream)VC.stream.getTracks().forEach(t=>t.stop());VC.stream=null;VC.on=false;if(VC.cam)VC.cam.getTracks().forEach(t=>t.stop());VC.cam=null;VC.vid={};VC.vel={};VC.vchar={};VC.out={};VC.an={};VC.chars={};VC.mchar={};
   if(VC.unsub)try{VC.unsub()}catch(e){}VC.unsub=null;
   if(MP&&MP.room)MP.room.presence({vc:null,rtc:null}).catch(()=>{});
   VC.talk=[false,false,false,false];vcStyle();vcBtn();if(G)try{render()}catch(e){}
 }
 function vcToggleMute(){if(!VC.on)return;VC.muted=!VC.muted;VC.stream&&VC.stream.getAudioTracks().forEach(t=>t.enabled=!VC.muted);vcPub();vcBtn();if(G)render()}
 function vcClose(id,keep){const st=VC.pcs[id];if(st){clearTimeout(st.t);try{st.pc.close()}catch(e){}delete VC.pcs[id]}
-  if(!keep){const a=VC.audio[id];if(a){try{a.srcObject=null;a.remove()}catch(e){}delete VC.audio[id]}delete VC.out[id];delete VC.an[id]}}
-function vcNewPC(id,s){
+  if(!keep){const a=VC.audio[id];if(a){try{a.srcObject=null;a.remove()}catch(e){}delete VC.audio[id]}delete VC.out[id];delete VC.an[id];delete VC.vid[id]}}
+function vcNewPC(id,s,offer){
   vcClose(id,true);
   const pc=new RTCPeerConnection({iceServers:iceServers()});const st={pc,s,ans:false,t:null};VC.pcs[id]=st;
   VC.stream.getTracks().forEach(t=>pc.addTrack(t,VC.stream));
-  pc.ontrack=e=>{let a=VC.audio[id];if(!a){a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.style.display='none';document.body.appendChild(a);VC.audio[id]=a}
+  if(offer){try{st.vt=pc.addTransceiver('video',{direction:'sendrecv'});st.vt.sender.replaceTrack(camTrack()).catch(()=>{})}catch(e){}}
+  pc.ontrack=e=>{if(e.track.kind==='video'){VC.vid[id]=new MediaStream([e.track]);if(G)render();return}
+    let a=VC.audio[id];if(!a){a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.style.display='none';document.body.appendChild(a);VC.audio[id]=a}
     const ms=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);a.srcObject=ms;a.muted=!!VC.muteP[id];a.play().catch(()=>{});vcMeter(id,ms)};
   pc.onconnectionstatechange=()=>{if(VC.pcs[id]!==st)return;const cs=pc.connectionState;
-    if(cs==='connected'){clearTimeout(st.t);st.t=null}
+    if(cs==='connected'){clearTimeout(st.t);st.t=null;vcLimit(st)}
     else if(cs==='failed')vcFail(id);
     else if(cs==='disconnected'){clearTimeout(st.t);st.t=setTimeout(()=>{if(VC.pcs[id]===st&&pc.connectionState!=='connected')vcFail(id)},6000)}};
   // Falls die Verbindung gar nicht zustande kommt
@@ -1589,11 +1612,13 @@ function vcNewPC(id,s){
 }
 function vcGather(pc){return new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);
   pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})})}
-async function vcOffer(id,s){const st=vcNewPC(id,s);const pc=st.pc;
+async function vcOffer(id,s){const st=vcNewPC(id,s,true);const pc=st.pc;
   try{await pc.setLocalDescription(await pc.createOffer());await vcGather(pc);if(VC.pcs[id]!==st)return;
     VC.out[id]={t:'o',s:st.s,sdp:pc.localDescription.sdp};vcPub()}catch(e){console.warn('vc offer',e)}}
 async function vcAnswer(id,r){const st=vcNewPC(id,r.s);st.ans=true;const pc=st.pc;
-  try{await pc.setRemoteDescription({type:'offer',sdp:r.sdp});await pc.setLocalDescription(await pc.createAnswer());await vcGather(pc);if(VC.pcs[id]!==st)return;
+  try{await pc.setRemoteDescription({type:'offer',sdp:r.sdp});
+    const tv=pc.getTransceivers().find(t=>t.receiver&&t.receiver.track&&t.receiver.track.kind==='video');if(tv){tv.direction='sendrecv';st.vt=tv;await tv.sender.replaceTrack(camTrack()).catch(()=>{})}
+    await pc.setLocalDescription(await pc.createAnswer());await vcGather(pc);if(VC.pcs[id]!==st)return;
     VC.out[id]={t:'a',s:st.s,sdp:pc.localDescription.sdp};vcPub()}catch(e){console.warn('vc answer',e);vcFail(id)}}
 function vcFail(id){if(!VC.on)return;const me=vcMe();const st=VC.pcs[id];
   if(me&&me<id){vcOffer(id,Date.now())}
@@ -1610,8 +1635,8 @@ function vcPeers(ch){
     }else if(r&&r.t==='o'&&typeof r.sdp==='string'&&(!st||st.s!==r.s)&&VC.dead[pe.peer]!==r.s)vcAnswer(pe.peer,r);
   }
   for(const id of new Set(Object.keys(VC.pcs).concat(Object.keys(VC.audio))))if(!live[id])vcClose(id);
-  const chars={},mchar={};for(const id in live){const c=live[id].vc.c;if(Number.isInteger(c)&&c>=0&&c<4){chars[id]=c;mchar[c]=live[id].vc.m?1:0}}
-  const changed=JSON.stringify(mchar)!==JSON.stringify(VC.mchar);VC.chars=chars;VC.mchar=mchar;if(changed&&G)render();
+  const chars={},mchar={},vchar={};for(const id in live){const c=live[id].vc.c;if(Number.isInteger(c)&&c>=0&&c<4){chars[id]=c;mchar[c]=live[id].vc.m?1:0;vchar[c]=live[id].vc.v?1:0}}
+  const changed=JSON.stringify([mchar,vchar,chars])!==JSON.stringify([VC.mchar,VC.vchar,VC.chars]);VC.chars=chars;VC.mchar=mchar;VC.vchar=vchar;if(changed&&G)render();
 }
 function vcMeter(id,stream){if(!VC.ac)return;try{const src=VC.ac.createMediaStreamSource(stream);const an=VC.ac.createAnalyser();an.fftSize=512;src.connect(an);VC.an[id]=an}catch(e){}
   if(!VC.tick)VC.tick=setInterval(vcLevels,160)}
@@ -1626,22 +1651,24 @@ function vcStyle(){let el=document.getElementById('vcst');if(!el){el=document.cr
 function vcChip(p){if(!VC.on||!MP)return'';const c=(MP.myChar+p)%4;if(p===0)return VC.muted?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>';
   const m=VC.mchar[c];if(m==null)return'';const id=Object.keys(VC.chars).find(k=>VC.chars[k]===c);
   return m||VC.muteP[id]?'<span class="chip vc">🔇</span>':'<span class="chip vc">🎙️</span>'}
-function vcBtn(){const b=document.getElementById('bVoice');if(!b)return;const show=!!MP;b.style.display=show?'':'none';if(!show)return;
+function vcBtn(){const c=document.getElementById('bCam');if(c){c.style.display=VC.on&&MP?'':'none';c.className=VC.cam?'vclive':'vcoff'}
+  const b=document.getElementById('bVoice');if(!b)return;const show=!!MP;b.style.display=show?'':'none';if(!show)return;
   b.className=VC.on?(VC.muted?'vcmute':'vclive'):'vcoff';b.textContent=VC.on&&VC.muted?'🔇':'🎙️';
   b.setAttribute('aria-label',VC.on?(VC.muted?'Mikro an':'Stummschalten'):'Sprachchat starten')}
 function showVoice(){
   if(!vcOK()){openModal(`<h2>🎙️ Sprachchat</h2><p>${IN_CLAUDE?'Der Sprachchat funktioniert nur in der Web-App über GitHub (dort darf die App aufs Mikrofon zugreifen), nicht innerhalb von Claude.':'Dieser Browser unterstützt keinen Sprachchat.'}</p><div class="btns"><button class="primary" data-act="x">OK</button></div>`);bindActs({x:resume});return}
-  if(!VC.on){openModal(`<h2>🎙️ Sprachchat</h2><p>Alle am Tisch, die den Sprachchat starten, hören und sprechen miteinander. Dein Mikro bleibt an, bis du es mit dem 🎙️-Knopf stummschaltest.</p><p style="font-size:13px;opacity:.7">Kopfhörer sind nicht nötig – Echo wird unterdrückt. Wechselst du die App, ist dein Ton kurz weg und verbindet sich danach neu.</p><div class="btns"><button data-act="x">Abbrechen</button><button class="primary" data-act="go">Sprachchat starten</button></div>`);
+  if(!VC.on){openModal(`<h2>🎙️ Sprachchat</h2><p>Alle am Tisch, die den Sprachchat starten, hören und sprechen miteinander. Dein Mikro bleibt an, bis du es mit dem 🎙️-Knopf stummschaltest. Mit 📷 kannst du zusätzlich deine Selfie-Kamera zuschalten – dein Bild erscheint dann statt deiner Figur.</p><p style="font-size:13px;opacity:.7">Kopfhörer sind nicht nötig – Echo wird unterdrückt. Wechselst du die App, ist dein Ton kurz weg und verbindet sich danach neu.</p><div class="btns"><button data-act="x">Abbrechen</button><button class="primary" data-act="go">Sprachchat starten</button></div>`);
     bindActs({x:resume,go:()=>{resume();vcStart()}});return}
   const rows=Object.keys(VC.chars).map(id=>{const c=VC.chars[id];return`<div><span class="who"><img class="av sm" src="${AV[c]}" alt="">${esc(charName(c))}${VC.mchar[c]?' <small style="opacity:.6">(hat sich stumm geschaltet)</small>':''}</span><button data-act="mp1" data-id="${esc(id)}">${VC.muteP[id]?'🔇 Stumm':'🔊 Hören'}</button></div>`}).join('')||'<p style="opacity:.7">Noch niemand sonst im Sprachchat.</p>';
-  openModal(`<h2>🎙️ Sprachchat</h2><div class="lines">${rows}</div><div class="btns" style="flex-direction:column"><button data-act="mute">${VC.muted?'🎙️ Mikro wieder an':'🔇 Mich stummschalten'}</button><button data-act="stop">Sprachchat beenden</button><button class="primary" data-act="x">Fertig</button></div>`);
-  bindActs({x:resume,mute:()=>{vcToggleMute();showVoice()},stop:()=>{vcStop();resume()},
+  openModal(`<h2>🎙️ Sprachchat</h2><div class="lines">${rows}</div><div class="btns" style="flex-direction:column"><button data-act="mute">${VC.muted?'🎙️ Mikro wieder an':'🔇 Mich stummschalten'}</button><button data-act="cam">${VC.cam?'📷 Kamera aus':'📷 Kamera an'}</button><button data-act="stop">Sprachchat beenden</button><button class="primary" data-act="x">Fertig</button></div>`);
+  bindActs({x:resume,cam:async()=>{await vcCam();showVoice()},mute:()=>{vcToggleMute();showVoice()},stop:()=>{vcStop();resume()},
     mp1:b=>{const id=b.dataset.id;VC.muteP[id]=!VC.muteP[id];const a=VC.audio[id];if(a)a.muted=!!VC.muteP[id];showVoice();if(G)render()}});
 }
 document.addEventListener('visibilitychange',async()=>{
   if(document.visibilityState!=='visible'||!VC.on||!VC.stream)return;
   try{VC.ac&&VC.ac.resume&&VC.ac.resume()}catch(e){}
   Object.values(VC.audio).forEach(a=>a.play().catch(()=>{}));
+  if(VC.cam){const ct=camTrack();if(!ct||ct.readyState==='ended'){try{VC.cam=await vcGetCam();vcSetVideo(camTrack());if(G)render()}catch(e){VC.cam=null;vcSetVideo(null);vcPub();vcBtn();if(G)render()}}}
   const tr=VC.stream.getAudioTracks()[0];
   if(!tr||tr.readyState==='ended'){try{const ns=await vcGetMic();const nt=ns.getAudioTracks()[0];nt.enabled=!VC.muted;VC.stream=ns;
       Object.values(VC.pcs).forEach(st=>st.pc.getSenders().forEach(s=>{if(s.track&&s.track.kind==='audio'||!s.track)s.replaceTrack(nt).catch(()=>{})}));delete VC.an.me;vcMeter('me',ns)}
@@ -1849,7 +1876,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-14 · v20';
+const APP_VERSION='2026-12-14 · v21';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
@@ -1948,6 +1975,7 @@ $('#bAnn').addEventListener('click',onAnn);
 $('#bLast').addEventListener('click',()=>showLast(false));
 $('#bTalk').addEventListener('click',showTalk);
 $('#bVoice').addEventListener('click',()=>{if(!VC.on)showVoice();else vcToggleMute()});
+$('#bCam').addEventListener('click',vcCam);
 $('#bMenu').addEventListener('click',showMenu);
 $('#bScore').addEventListener('click',()=>showScore(G&&G.phase==='done'));
 window.addEventListener('resize',layoutHand);
