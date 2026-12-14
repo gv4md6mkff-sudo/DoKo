@@ -128,6 +128,15 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
 @keyframes bpop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 #bTalk{padding:8px 10px}
 .talk{display:flex;flex-direction:column;gap:8px;margin-top:8px}.talk button{text-align:left}
+#chick{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.6);transition:opacity .3s;padding:20px;text-align:center}
+#chick.out{opacity:0}
+#chick .chk{width:min(58vw,46vh,280px);height:auto;filter:drop-shadow(0 10px 18px rgba(0,0,0,.5))}
+#chick .chs{font-size:clamp(30px,9vw,54px);font-weight:900;color:#ffd54a;text-shadow:0 3px 0 #8a5a00,0 6px 18px rgba(0,0,0,.6);letter-spacing:.02em}
+#chick .chsub{font-size:15px;opacity:.9;max-width:340px}
+.chk.bounce{animation:chb .7s ease-in-out infinite alternate}.chk.shake{animation:chs .18s linear infinite alternate}
+@keyframes chb{from{transform:translateY(0) rotate(-3deg)}to{transform:translateY(-14px) rotate(3deg)}}
+@keyframes chs{from{transform:translateX(-4px) rotate(-2deg)}to{transform:translateX(4px) rotate(2deg)}}
+@media (prefers-reduced-motion:reduce){.chk.bounce,.chk.shake{animation:none}}
 #toast{position:fixed;left:50%;top:27%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;width:92%;max-width:440px}
 #toast div{background:rgba(10,20,15,.92);border:1px solid rgba(224,178,60,.6);padding:8px 14px;border-radius:12px;font-size:14px;text-align:center;animation:tin .25s ease-out}
 @keyframes tin{from{opacity:0;transform:translateY(-6px)}to{opacity:1}}
@@ -290,7 +299,7 @@ const ANNSHORT=['','','K90','K60','K30','Schw'];
 const DEFAULTS={names:['Die Ratte','Der Hund','Häuptling','Legolas'],gpr:4,rounds:5,neunen:false,
   dullen:true,zweiteDulle:true,dulleLetzter:false,
   fuchsAktiv:true,
-  hochzeit:true,solos:{D:true,B:true,I:true,G:true,F:true,C:true,S:true,H:true,K:true},soloistLeads:true,pflichtsolo:true,armut:true,ramsch:true,sau:true,
+  hochzeit:true,solos:{D:true,B:true,I:true,G:true,F:true,C:true,S:true,H:true,K:true},soloistLeads:true,feigheit:true,pflichtsolo:true,armut:true,ramsch:true,sau:true,
   sonder:{fuchs:true,karlchen:true,doko:true,gegenAlte:true},
   banter:'normal',showTrump:true,confirmTap:false,speed:'normal',avatars:[0,1,2,3],
   chars:['Die Ratte','Der Hund','Häuptling','Legolas'],me:0,pflicht:true,pflichtAugen:30};
@@ -693,7 +702,7 @@ function botLead(p,L){
    was der Computer wirklich wissen kann (eigene Karten, gespielte Karten, Fehlfarben, Ansagen,
    gespielte Kreuz-Damen). Jede Verteilung wird mit jedem möglichen Zug zu Ende gespielt;
    gewählt wird der Zug mit dem besten Erwartungswert in Spielpunkten. */
-let SIM=false;
+let SIM=false,NOFEIGE=false;
 let MC_BUDGET=0;
 const MC_MS=()=>AUTO?6:Math.max(420,MC_BUDGET||0);
 function seenIds(){const s=new Set();G.tricks.forEach(t=>t.plays.forEach(x=>s.add(x.c.id)));G.trick.forEach(x=>s.add(x.c.id));return s}
@@ -829,8 +838,8 @@ function mcSolo(p,forced){
     const fe=h.filter(c=>cx.rank[key(c)]===undefined);const aces=fe.filter(c=>c.r==='A').length;
     if('CSHK'.includes(k))return tr.length>=h.length*0.65;
     if(k==='F')return aces>=4;
-    if(k==='G')return tr.length>=Math.ceil(h.length*.6)&&aces>=1;
-    if(k==='I')return tr.length>=Math.ceil(h.length*.5)&&aces>=1;
+    if(k==='G')return tr.length>=Math.ceil(h.length*.75)&&aces>=1;
+    if(k==='I')return tr.length>=Math.ceil(h.length*.6)&&aces>=1;
     return tr.length>=Math.ceil(h.length*0.35)&&aces>=2;});
   if(!cands.length)return null;
   const both=countCD(h)===2;
@@ -846,11 +855,11 @@ function mcSolo(p,forced){
   };
   const ev={};const deals=[];
   for(let i=0;i<N;i++){const d=shuffle(unseen.slice());const hs=[[],[],[],[]];let k=0;for(let q=0;q<4;q++){if(q===p){hs[q]=h.slice();continue}hs[q]=d.slice(k,k+h.length);k+=h.length}deals.push(hs)}
-  SIM=true;try{
+  SIM=true;NOFEIGE=true;try{
     const base=both?(R.hochzeit?{kind:'hochzeit',player:p}:{kind:'solo',solo:'K',player:p,stille:true}):{kind:'normal'};
     let sb=0;for(const d of deals)sb+=run(Object.assign({},base),d.map(x=>x.slice()));ev.base=sb/N;
     for(const k of cands){let sm=0;for(const d of deals)sm+=run({kind:'solo',solo:k,player:p},d.map(x=>x.slice()));ev[k]=sm/N}
-  }finally{G=REAL;_ctxKey='';SIM=false}
+  }finally{G=REAL;_ctxKey='';SIM=false;NOFEIGE=false}
   if(forced){let b=null,v=-1e9;for(const k of cands)if(ev[k]>v){v=ev[k];b=k}return b}
   let margin=1;
   if(R.pflichtsolo&&E.soloDone&&!E.soloDone[p]){const tot=R.rounds*R.gpr,pr=Math.min(1,regCount()/tot);margin=1-1.7*pr}
@@ -1023,9 +1032,14 @@ function computeResult(light){
   }else{
     sp.Re.forEach(s=>add(s+' (Re)',1));sp.Kontra.forEach(s=>add(s+' (Kontra)',-1));
   }
-  const reVal=W==='Kontra'?-val:val;
+  let reVal=W==='Kontra'?-val:val;
+  // Feigheit: >210 Augen ohne Re/Kontra oder schwarz ohne „keine 90“ → Punkte gehen an die Gegner
+  let feige=false,chicken=false;
+  if(W&&R.feigheit!==false&&!NOFEIGE){const Lp=opp(W),lv=A[W];
+    if((eyes[W]>210&&lv===0)||(tc[Lp]===0&&lv<2)){feige=true;reVal=-reVal;if(!light)lines.push(['🐔 Feigheit – die Punkte gehen an '+Lp,0])}
+    else if(lv>=1&&lv<=4&&[0,120,90,60,30][lv]-eyes[Lp]>=50)chicken=true;}
   const scores=[0,1,2,3].map(p=>solo?(G.party[p]==='Re'?3*reVal:-reVal):(G.party[p]==='Re'?reVal:-reVal));
-  return{eyes,tc,W,lines,val,reVal,scores,tRe,tKo,solo};
+  return{eyes,tc,W,lines,val,reVal,scores,tRe,tKo,solo,feige,chicken};
 }
 function endGame(){
   G.phase='done';clearTimeout(timer);
@@ -1263,9 +1277,23 @@ function banterEnd(r){
 let slowTimer=null;
 function armSlow(){clearTimeout(slowTimer);if(!G||G.phase!=='play'||G.turn!==0||AUTO)return;const g=G,n=G.tricks.length*4+G.trick.length;
   slowTimer=setTimeout(()=>{if(G===g&&G.turn===0&&G.tricks.length*4+G.trick.length===n&&$('#modal').className==='hidden')sayEv(pick([1,2,3]),'slow',0,.9)},14000)}
+function cleanMsg(t){return String(t||'').replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g,' ').replace(/\s+/g,' ').trim().slice(0,90)}
+function sendTalk(txt){
+  txt=cleanMsg(txt);if(!txt)return;closeModal();
+  try{const L=(S.myLines||[]).filter(x=>x!==txt);L.unshift(txt);S.myLines=L.slice(0,5);save()}catch(e){}
+  if(isClient()){sendIntent('say',txt);return}
+  say(0,txt);botReply(0);
+}
 function showTalk(){
-  openModal(`<h2>💬 Spruch raushauen</h2><div class="talk">${MY_LINES.map((l,i)=>`<button data-act="t" data-i="${i}">${esc(l)}</button>`).join('')}</div><div class="btns"><button data-act="x">Doch lieber nicht</button></div>`);
-  bindActs({x:resume,t:b=>{closeModal();const i=+b.dataset.i;if(isClient()){sendIntent('say',i);return}say(0,MY_LINES[i]);botReply(0)}});
+  const mine=(S.myLines||[]).filter(x=>!MY_LINES.includes(x));
+  openModal(`<h2>💬 Pöbeln</h2>
+    <div class="opt" style="gap:8px;border:0"><input type="text" id="talkTxt" maxlength="90" placeholder="Eigener Spruch …" autocomplete="off" enterkeyhint="send" style="flex:1;max-width:none;font-size:16px"><button class="primary" data-act="send">Senden</button></div>
+    ${mine.length?`<h3>Deine letzten</h3><div class="talk">${mine.map((l,i)=>`<button data-act="m" data-i="${i}">${esc(l)}</button>`).join('')}</div>`:''}
+    <h3>Klassiker</h3><div class="talk">${MY_LINES.map((l,i)=>`<button data-act="t" data-i="${i}">${esc(l)}</button>`).join('')}</div>
+    <div class="btns"><button data-act="x">Doch lieber nicht</button></div>`);
+  const inp=document.getElementById('talkTxt');
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendTalk(inp.value)}});
+  bindActs({x:resume,send:()=>sendTalk(inp.value),m:b=>sendTalk(mine[+b.dataset.i]),t:b=>sendTalk(MY_LINES[+b.dataset.i])});
 }
 
 
@@ -1335,8 +1363,9 @@ function showStart(){
     <button class="primary wide" data-act="cpu">🤖 Gegen Computer${cont?' – weiterspielen':''}</button>
     <button class="wide" data-act="host">👥 Tisch für Freunde eröffnen</button>
     <button class="wide" data-act="join">🔑 Tisch beitreten</button></div>
-    <p style="opacity:.7;font-size:13px">Am Online-Tisch wählt jeder eine Figur. Freie Figuren spielt der Computer.</p>`);
-  bindActs({cpu:bootLocal,host:hostTable,join:joinTable});
+    <p style="opacity:.7;font-size:13px">Am Online-Tisch wählt jeder eine Figur. Freie Figuren spielt der Computer.</p>
+    ${G?'<div class="btns"><button data-act="back">← Zurück</button></div>':''}`);
+  bindActs({cpu:bootLocal,host:hostTable,join:joinTable,back:showMenu});
 }
 function bootLocal(){
   closeModal();
@@ -1360,7 +1389,7 @@ async function hostTable(){
     if(!room.peers().some(p=>!p.isMe&&p.presence&&p.presence.s&&!p.presence.s.closed))break;
     try{await room.leave()}catch(e){}room=null}
   if(!room)return mpUnavailable();
-  MP={role:'host',room,code,seatPeer:[null,null,null,null],lastN:{},ev:[],evN:0,v:0,started:false,taken:{},myChar:S.me,pk:{},keys:{}};
+  MP={role:'host',room,code,seatPeer:[null,null,null,null],lastSay:{},lastN:{},ev:[],evN:0,v:0,started:false,taken:{},myChar:S.me,pk:{},keys:{}};
   room.onPeers(onHostPeers,()=>{});
   showWho(()=>{MP.myChar=S.me;publish();showLobby()},'Deine Figur am Tisch');
 }
@@ -1411,7 +1440,8 @@ function hostIntent(p,i){
   if(t==='play'&&G.phase==='play'&&G.turn===p&&G.trick.length<4){const c=G.hands[p].find(x=>x.id===d);if(c&&legal(G.hands[p],G.trick).some(x=>x.id===d))play(p,c)}
   else if(t==='ann'&&G.phase==='play'){const nx=nextAnn(p);if(nx&&d===nx)announce(p,nx)}
   else if(t==='vb'&&G.phase==='vorbehalt'&&G.vb&&G.vb[p]==null&&validVb(p,d)){G.vb[p]=d;tryResolve()}
-  else if(t==='say'&&Number.isInteger(d)&&MY_LINES[d]){say(p,MY_LINES[d]);botReply(p)}
+  else if(t==='say'){const txt=Number.isInteger(d)?MY_LINES[d]:typeof d==='string'?cleanMsg(d):'';
+    const now=Date.now();if(txt&&now-(MP.lastSay[p]||0)>1200){MP.lastSay[p]=now;say(p,txt);botReply(p)}}
   else if(t==='pend'&&G.pend&&G.pend.p===p)pendResolve(p,d);
 }
 function botReply(p){const bots=[1,2,3].filter(q=>q!==p&&!isHuman(q));if(!bots.length)return;const q=pick(bots);
@@ -1433,7 +1463,7 @@ async function seal(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12))
   return b64(iv)+'.'+b64(ct)}
 async function unseal(key,str){const[a,b]=String(str).split('.');const pt=await SUB.decrypt({name:'AES-GCM',iv:unb64(a)},key,unb64(b));return JSON.parse(new TextDecoder().decode(pt))}
 let pubT=null;function publishSoon(){clearTimeout(pubT);pubT=setTimeout(publish,25)}
-const RKEYS=['names','avatars','gpr','rounds','neunen','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','solos','soloistLeads','sonder','pflicht','pflichtAugen','banter'];
+const RKEYS=['feigheit','pflichtsolo','armut','ramsch','sau','names','avatars','gpr','rounds','neunen','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','solos','soloistLeads','sonder','pflicht','pflichtAugen','banter'];
 function encG(){const g=G,cc=c=>CH[c.id];
   const done=g.phase==='done',open=p=>done||g.revealed[p];
   const secondFoxOut=g.foxActive&&[...g.tricks.flatMap(t=>t.plays),...g.trick].some(x=>x.c.s==='D'&&x.c.r==='A'&&x.c.id!==g.firstFoxId);
@@ -1556,6 +1586,29 @@ function clientModals(force,prevIdx,prevPh){
   if(force&&!open)closeModal();
 }
 
+/* ================= Chicken ================= */
+const CHICK=feige=>`<svg viewBox="0 0 200 200" class="chk ${feige?'shake':'bounce'}" aria-hidden="true">
+ <ellipse cx="100" cy="190" rx="50" ry="7" fill="rgba(0,0,0,.3)"/>
+ <path d="M86 150v30M79 182h14M114 150v30M107 182h14" stroke="#f29d1c" stroke-width="6" stroke-linecap="round"/>
+ <path d="M44 104q-20-24-8-46q9 19 24 23q-11-28 7-43q4 24 19 32z" fill="#f4efe2" stroke="#3a2a1a" stroke-width="3" stroke-linejoin="round"/>
+ <ellipse cx="100" cy="114" rx="58" ry="46" fill="#fffaf0" stroke="#3a2a1a" stroke-width="3"/>
+ <circle cx="128" cy="60" r="30" fill="#fffaf0" stroke="#3a2a1a" stroke-width="3"/>
+ <path d="M110 35q1-17 12-15q2-13 14-9q9-8 15 5q-11 4-13 12z" fill="#e3242b" stroke="#3a2a1a" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M154 58l22 7-22 9z" fill="#f6a623" stroke="#3a2a1a" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M152 74q5 15-6 15q-7-7 0-15z" fill="#e3242b" stroke="#3a2a1a" stroke-width="2.5"/>
+ ${feige?`<circle cx="138" cy="55" r="6" fill="#fff" stroke="#222" stroke-width="2"/><circle cx="139" cy="56" r="2.6" fill="#222"/><path d="M130 43q8-5 16 1" stroke="#3a2a1a" stroke-width="2.5" fill="none"/>
+   <path d="M108 40q-4 8 0 12q4-4 0-12z" fill="#6ec6ff"/><path d="M98 60q-4 8 0 12q4-4 0-12z" fill="#6ec6ff"/><path d="M160 30q-4 8 0 12q4-4 0-12z" fill="#6ec6ff"/>`
+ :`<path d="M120 50h30l-2 10q-6 4-12 0l-1-4h-2l-1 4q-6 4-12 0z" fill="#111"/><path d="M118 51h34" stroke="#111" stroke-width="3"/><path d="M146 72q-6 6-14 3" stroke="#3a2a1a" stroke-width="2.5" fill="none" stroke-linecap="round"/>`}
+ <path d="M82 104q20-10 40 4q-6 28-34 26q-16-8-6-30z" fill="#f1ebdd" stroke="#3a2a1a" stroke-width="3" stroke-linejoin="round"/>
+ <circle cx="128" cy="70" r="5" fill="#ff9aa8" opacity=".6"/>
+</svg>`;
+function showChicken(feige,done){
+  if(AUTO){done&&done();return}
+  closeModal();const el=document.createElement('div');el.id='chick';
+  el.innerHTML=CHICK(feige)+`<div class="chs">${feige?'Feige Hühner!':'Chicken Win!'}</div><div class="chsub">${feige?'Zu wenig angesagt – die Punkte gehen an die Gegner.':'Mindestens 50 Augen mehr als angesagt. Da war mehr drin!'}</div>`;
+  document.body.appendChild(el);let fin=false;const end=()=>{if(fin)return;fin=true;el.classList.add('out');setTimeout(()=>{el.remove();done&&done()},300)};
+  el.addEventListener('click',end);setTimeout(end,3200);
+}
 /* ================= Dialoge ================= */
 function showVorbehalt(){
   const h=G.hands[0];const two=countCD(h)===2;
@@ -1571,11 +1624,13 @@ function showVorbehalt(){
 }
 function showResult(){
   const r=G.result;if(!r)return;
+  if((r.feige||r.chicken)&&!r.chickShown){r.chickShown=true;showChicken(r.feige,()=>{if(G&&G.result===r)showResult()});return}
   const team=pt=>[0,1,2,3].filter(p=>G.party[p]===pt).map(nm).map(esc).join(' & ');
   const fmt=v=>`<span class="${v>0?'pos':v<0?'neg':''}">${v>0?'+':''}${v}</span>`;
   const tg=t=>t==='S'?'alle Stiche':t==='1'?'1 Stich':t+' Augen';
   let h=`<h2>${esc(r.label)}</h2>`;
-  if(!r.ramsch)h+=`<div class="bigres">${r.W?(r.W==='Re'?'🔵 Re':'🟠 Kontra')+' gewinnt':'Keine Partei gewinnt'}</div>`;
+  if(r.feige)h+=`<div class="bigres">🐔 Feige Hühner! ${r.W} gibt die Punkte an ${r.W==='Re'?'Kontra':'Re'} ab</div>`;
+  else if(!r.ramsch)h+=`<div class="bigres">${r.chicken?'🐔 Chicken Win – ':''}${r.W?(r.W==='Re'?'🔵 Re':'🟠 Kontra')+' gewinnt':'Keine Partei gewinnt'}</div>`;
   if(r.ramsch){
     h+=`<div class="lines">${[0,1,2,3].map(p=>`<div><span class="who">${avImg(p,'sm')}${esc(nm(p))}${r.losers.includes(p)&&r.losers.length<4?' – meiste Augen 😬':''}</span><span>${r.pe[p]} Augen · ${r.pt[p]} St.</span></div>`).join('')}</div>`;
     h+=`<p>${r.losers.length===4?'Alle gleich – keine Punkte.':'Wer die meisten Augen hat, verliert wie ein Solo (Wert 1).'}</p>`;
@@ -1667,6 +1722,8 @@ function showRules(){
   <b>+2</b> für Re angesagt · <b>+2</b> für Kontra angesagt · <b>+1</b> für jede weitere Ansage (keine 90, 60, 30, schwarz – beider Parteien)<br>
   Sonderpunkte im Normalspiel: Fuchs gefangen, Karlchen (♣B macht letzten Stich), Doppelkopf (Stich ≥ 40 Augen) je +1 für die Partei, die sie erzielt.<br>
   Solo: der Solist bekommt den dreifachen Spielwert, jeder Gegenspieler den einfachen.</p>
+  <h3>Feigheit & Chicken Win</h3><p><b>Feigheit:</b> Holt eine Partei mehr als 210 Augen, ohne Re bzw. Kontra gesagt zu haben, oder spielt sie schwarz, ohne „keine 90“ gesagt zu haben, bekommt die Gegenpartei die nach normaler Zählung erreichten Punkte. 🐔 „Feige Hühner!“</p>
+  <p><b>Chicken Win:</b> Wer gewinnt und dabei mindestens 50 Augen besser ist als seine Ansage (z. B. nur Re gesagt und der Gegner hat 70 Augen oder weniger; „keine 90“ gesagt und der Gegner hat unter 40), bekommt ein 🐔 „Chicken Win!“ – an den Punkten ändert das nichts.</p>
   <h3>Pflichtsolo & Hochzeit</h3><p><b>Pflichtsolo:</b> Jeder spielt pro Abend ein Pflichtsolo. Das erste Solo eines Spielers ist sein Pflichtsolo: Es zählt nicht als Spiel der Runde, derselbe Geber gibt danach noch einmal. Weitere Soli zählen normal. Wer am Ende des Abends noch keins gespielt hat, muss es in der <b>Vorführung</b> nachholen.</p>
   <p><b>Hochzeit:</b> Partner wird, wer den ersten Fehlstich macht. Macht der Hochzeiter ihn selbst oder gibt es in den ersten 3 Stichen keinen Fehlstich, spielt er allein.</p>
   <h3>Armut, Ramsch & Schwarze Sau</h3><p><b>Armut:</b> Wer höchstens 3 Trümpfe hat, kann Armut ansagen und gibt genau seine Trümpfe ab (0 bis 3 Karten, nur Trümpfe). Der Reihe nach (links beginnend) darf man annehmen; wer annimmt, gibt gleich viele beliebige Karten zurück und sagt an, wie viele Trümpfe zurückgehen (z. B. „2 zurück“). Beide spielen zusammen Re. Vorhand bleibt Vorhand – durch Abgeben oder Annehmen kommt niemand raus. Soli gehen vor Armut, Armut geht vor Hochzeit.</p>
@@ -1688,7 +1745,7 @@ function showSettings(){
   h+=`<h3>Ansagen</h3>`+cb('pflicht',s.pflicht,'Pflichtansage','Wer den 1. Stich macht, muss ansagen, wenn er so viele Augen hat:')+`<label class="opt"><span>Pflicht ab Augen im 1. Stich</span><input type="number" id="pflichtAugen" min="1" max="44" value="${s.pflichtAugen}"></label>`;
   h+=`<h3>Füchse</h3>`+cb('fuchsAktiv',s.fuchsAktiv,'Füchse aktivieren','Wer beide ♦A hat und mit dem ersten den Stich macht, hat mit dem zweiten die höchste Karte');
   h+=`<h3>Vorbehalte</h3>`+cb('hochzeit',s.hochzeit,'Hochzeit erlaubt','Sonst spielt der Besitzer beider ♣D eine stille Hochzeit')+
-    Object.keys(SOLOS).map(k=>cb('solo_'+k,s.solos[k],SOLOS[k])).join('')+cb('soloistLeads',s.soloistLeads,'Solist spielt aus')+cb('pflichtsolo',s.pflichtsolo,'Pflichtsolo','Jeder muss pro Abend ein Solo spielen; es zählt nicht als Runde, der Geber gibt noch mal')+cb('armut',s.armut,'Armut erlaubt','Mit höchstens 3 Trümpfen nur die Trümpfe abgeben')+cb('ramsch',s.ramsch,'Ramsch, wenn niemand die Armut nimmt','Sonst wird neu gegeben')+cb('sau',s.sau,'Schwarze Sau nach einem 0-Punkte-Spiel','Jeder für sich; wer die 2. ♠D im Stich hat, spielt ein Solo nach Wahl');
+    Object.keys(SOLOS).map(k=>cb('solo_'+k,s.solos[k],SOLOS[k])).join('')+cb('soloistLeads',s.soloistLeads,'Solist spielt aus')+cb('feigheit',s.feigheit!==false,'Feigheit','Über 210 Augen ohne Re/Kontra oder schwarz ohne „keine 90“: Punkte gehen an die Gegner')+cb('pflichtsolo',s.pflichtsolo,'Pflichtsolo','Jeder muss pro Abend ein Solo spielen; es zählt nicht als Runde, der Geber gibt noch mal')+cb('armut',s.armut,'Armut erlaubt','Mit höchstens 3 Trümpfen nur die Trümpfe abgeben')+cb('ramsch',s.ramsch,'Ramsch, wenn niemand die Armut nimmt','Sonst wird neu gegeben')+cb('sau',s.sau,'Schwarze Sau nach einem 0-Punkte-Spiel','Jeder für sich; wer die 2. ♠D im Stich hat, spielt ein Solo nach Wahl');
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
   if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label>`;
@@ -1701,7 +1758,7 @@ function showSettings(){
     S.chars=[0,1,2,3].map(k=>g('c'+k).value.trim()||AVNAME[k]);
     S.pflichtAugen=Math.max(1,Math.min(44,parseInt(g('pflichtAugen').value)||30));
     S.gpr=Math.max(1,Math.min(12,parseInt(g('gpr').value)||4));S.rounds=Math.max(1,Math.min(20,parseInt(g('rounds').value)||5));
-    for(const k of['pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
+    for(const k of['feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
     S.speed=g('speed').value;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}S.banter=g('banter').value;
@@ -1725,6 +1782,7 @@ document.addEventListener('gesturestart',e=>e.preventDefault());
 
 load();
 if(AUTO)bootLocal();
+else if(G&&E&&!(eveningDone()&&G.phase==='done'))bootLocal(); // einfach weiterspielen
 else{if(G){_ctxKey='';render()}showStart()}
 window.__dbg={get G(){return G},get E(){return E},get S(){return S}};
 </script>
