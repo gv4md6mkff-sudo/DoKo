@@ -78,8 +78,8 @@ button.ann.armed{background:#c8102e;border-color:#ff5a6e}
 #hand{position:relative;height:calc(var(--hh) + 34px);margin:0 8px 6px}
 #hand .card{position:absolute;bottom:4px;width:var(--hw);height:var(--hh);transition:transform .15s,filter .15s;transform-origin:50% 140%;transform:translateY(var(--y,0px)) rotate(var(--r,0deg))}
 #hand .card.sel{transform:translateY(calc(var(--y,0px) - 26px)) rotate(var(--r,0deg))!important;box-shadow:0 0 0 3px var(--gold),0 6px 14px rgba(0,0,0,.5)}
-.card{width:var(--cw);height:var(--ch);background:#fff;border-radius:calc(var(--cw)*.08);color:#161616;font-weight:700;
-  box-shadow:0 1px 0 rgba(0,0,0,.25),0 4px 10px rgba(0,0,0,.35);border:1px solid #d6d2c4;overflow:hidden}
+.card{width:var(--cw);height:var(--ch);background:#fff;border-radius:calc(var(--cw)*.11);color:#161616;font-weight:700;
+  box-shadow:0 1px 1px rgba(0,0,0,.25),0 4px 12px rgba(0,0,0,.35);border:1px solid #cfcfcf;overflow:hidden;background:linear-gradient(135deg,#fff 60%,#f1f1f1)}
 .card.trump{border-color:#d9a92e;box-shadow:inset 0 0 0 1.2px #e9c25a,0 1px 0 rgba(0,0,0,.25),0 4px 10px rgba(0,0,0,.35)}
 .card.superfox{background:linear-gradient(#fff2c2,#ffd86b)}
 .card svg{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -133,20 +133,27 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
 .vb button.wide{grid-column:1/-1}
 @media (min-width:700px) and (min-height:600px){.seat{font-size:15px}.seat .nm{font-size:17px}.chip{font-size:13px}.av{width:64px;height:64px}.av.sm{width:34px;height:34px}header .info{font-size:16px}header .info .sub{font-size:14px}#bar .me{font-size:15px}#msg{font-size:15px}}
 @media (orientation:landscape) and (max-height:600px){
-  :root{--cw:clamp(36px,11vh,66px);--hw:clamp(42px,19vh,86px)}
-  #app{display:grid;grid-template-columns:minmax(128px,19vw) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"hd hd" "tb tb" "br hn"}
-  header{grid-area:hd;padding:2px 8px}header button{padding:4px 10px}header .info{font-size:12px}header .info .sub{font-size:11px}
+  :root{--cw:clamp(34px,14.5vh,80px);--hw:clamp(42px,18vh,84px)}
+  #app{display:grid;grid-template-columns:minmax(130px,18vw) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"hd hd" "tb tb" "br hn"}
+  header{grid-area:hd;padding:1px 8px}header button{padding:3px 10px}header .info{font-size:12px;line-height:1.15}header .info .sub{font-size:11px}
   #table{grid-area:tb}
   #bar{grid-area:br;flex-direction:column;align-items:stretch;justify-content:center;gap:4px;padding:2px 4px 6px 8px}
   #bar .me{flex:none;flex-wrap:wrap;font-size:12px;gap:4px}
   #bar button{padding:5px 8px;font-size:13px;min-width:0}
   #hand{grid-area:hn;margin:0 6px 4px 2px}
-  .seat{display:grid;grid-template-columns:auto auto;column-gap:6px;row-gap:1px;align-items:center;justify-items:start;max-width:34vw;padding:3px 7px}
+  .seat{display:grid;grid-template-columns:auto auto;column-gap:6px;row-gap:1px;align-items:center;justify-items:start;max-width:30vw;padding:3px 7px}
   .seat .av{grid-row:1/4;width:36px;height:36px}
-  #s1{top:50%}#s3{top:50%}#s2{top:2px}
-  #trick{top:56%;width:calc(var(--cw)*3.6);height:calc(var(--ch)*2.2)}
+  #s1{top:50%;left:6px}#s3{top:50%;right:6px}
+  #s2{top:2px;grid-template-columns:auto auto auto auto;column-gap:7px;max-width:56vw}
+  #s2 .av{grid-row:auto;width:30px;height:30px}
+  /* Stich im Querformat flach: links, oben (leicht höher), unten (leicht tiefer), rechts */
+  #trick{top:calc(50% + 16px);width:calc(var(--cw)*4.9);height:calc(var(--ch)*1.42)}
+  #trick .p1{left:0;top:50%;transform:translateY(-50%) rotate(-6deg)}
+  #trick .p3{right:0;top:50%;transform:translateY(-50%) rotate(6deg)}
+  #trick .p2{left:calc(50% - var(--cw)*1.05);top:0;transform:none}
+  #trick .p0{left:calc(50% + var(--cw)*.05);bottom:0;top:auto;transform:none}
   #msg{bottom:2px;font-size:12px}
-  #toast{top:46px}#toast div{font-size:12.5px;padding:5px 10px}
+  #toast{top:40px}#toast div{font-size:12.5px;padding:5px 10px}
 }
 </style>
 </head>
@@ -1016,24 +1023,25 @@ function eveningDone(){return E.games.length>=(G?G.R:S).rounds*(G?G.R:S).gpr}
 function nextGame(){closeModal();if(eveningDone()){if(AUTO){window.__eveningDone=true;return}showEveningEnd();return}newGame()}
 
 /* ================= Darstellung ================= */
-const PIPS={A:[[50,72.5,2.5]],T:[[30,27],[70,27],[30,57],[70,57],[30,88],[70,88],[30,118],[70,118],[50,42],[50,103]],N:[[30,27],[70,27],[30,57],[70,57],[30,88],[70,88],[30,118],[70,118],[50,72.5]]};
+const PIPS={A:[[50,72.5,2.7]],T:[[30,27],[70,27],[30,57],[70,57],[30,88],[70,88],[30,118],[70,118],[50,42],[50,103]],N:[[30,27],[70,27],[30,57],[70,57],[30,88],[70,88],[30,118],[70,118],[50,72.5]]};
 const _cardCache={};
 function cardFace(c){
   const k=c.s+c.r;if(_cardCache[k])return _cardCache[k];
-  const red=c.s==='H'||c.s==='D',col=red?'#c8102e':'#141414';
+  const red=c.s==='H'||c.s==='D',col=red?'#e3121f':'#0d0d0d';
   const pip=(x,y,sc,rot)=>`<use href="#p${c.s}" transform="translate(${x} ${y})${rot?' rotate(180)':''} scale(${sc})"/>`;
   const lab=RL[c.r],two=lab.length>1;
-  const idx=`<text x="${two?11:10.5}" y="22" font-size="${two?18:23}" text-anchor="middle" font-family="Georgia,'Times New Roman',serif" font-weight="700" letter-spacing="${two?-1.6:0}">${lab}</text>${pip(10.5,32.5,.62)}`;
+  const idx=`<text x="${two?11:10.5}" y="22" font-size="${two?18:22}" text-anchor="middle" font-family="'Arial Narrow','Helvetica Neue',Arial,sans-serif" font-weight="800" letter-spacing="${two?-1.4:0}">${lab}</text>${pip(10.5,32.5,.62)}`;
   let body='';
   if('KDB'.includes(c.r)){
-    const vars=red?'--ca:#c4122f;--cb:#1d4fa0;--cc:#e8b422':'--ca:#1d4fa0;--cb:#c4122f;--cc:#e8b422';
-    body=`<rect x="19" y="10" width="62" height="125" rx="2.5" fill="#fffdf5" stroke="#2a2a2a" stroke-width=".9"/>`+
-      `<svg x="19" y="10" width="62" height="125" viewBox="19 10 62 125"><use href="#fig${c.r}" style="${vars}"/><use href="#fig${c.r}" style="${vars}" transform="rotate(180 50 72.5)"/></svg>`+
-      `<path d="M19.4 72.5H80.6" stroke="#2a2a2a" stroke-width=".7"/><rect x="20.4" y="11.4" width="59.2" height="122.2" rx="1.8" fill="none" stroke="#e0b23c" stroke-width=".5"/>`+pip(25.5,18,.4)+pip(74.5,127,.4,1);
+    const vars=red?'--ca:#d71f2a;--cb:#2059c4;--cc:#f4c21f':'--ca:#2059c4;--cb:#d71f2a;--cc:#f4c21f';
+    const sk='translate(50 72.5) skewY(-15) scale(1.06) translate(-50 -72.5)';
+    body=`<rect x="19" y="10" width="62" height="125" rx="1.5" fill="#fff" stroke="#111" stroke-width=".8"/>`+
+      `<svg x="19" y="10" width="62" height="125" viewBox="19 10 62 125"><g transform="${sk}"><use href="#fig${c.r}" style="${vars}"/></g><g transform="rotate(180 50 72.5) ${sk}"><use href="#fig${c.r}" style="${vars}"/></g></svg>`+
+      `<path d="M19.4 80.8L80.6 64.2" stroke="#111" stroke-width=".7"/>`+pip(74.5,17.5,.38)+pip(25.5,127.5,.38,1);
   }else if(c.r==='A'){
-    body=`<circle cx="50" cy="72.5" r="27" fill="none" stroke="${red?'#f2c9cf':'#d6d6d6'}" stroke-width="1"/><circle cx="50" cy="72.5" r="24" fill="none" stroke="#e0b23c" stroke-width=".6"/>`+pip(50,72.5,2.5);
+    body=pip(50,72.5,2.7);
   }else{
-    body=PIPS[c.r].map(([x,y,sc])=>pip(x,y,sc||.95,y>72.5&&!sc)).join('');
+    body=PIPS[c.r].map(([x,y,sc])=>pip(x,y,sc||1.05,y>72.5&&!sc)).join('');
   }
   return _cardCache[k]=`<svg viewBox="0 0 100 145" preserveAspectRatio="none" fill="${col}">${idx}<g transform="rotate(180 50 72.5)">${idx}</g>${body}</svg>`;
 }
