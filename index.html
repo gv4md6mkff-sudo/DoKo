@@ -65,6 +65,10 @@ button.ann.armed{background:#c8102e;border-color:#ff5a6e}
 .chip.hz{background:#db2777}
 #trick{position:absolute;left:50%;top:57%;transform:translate(-50%,-50%);width:calc(var(--cw)*3.3);height:calc(var(--ch)*2.35)}
 #trick .card{position:absolute;transition:transform .25s}
+@keyframes flyIn{from{translate:var(--fx,0) var(--fy,0);scale:.9;opacity:.55}to{translate:0 0;scale:1;opacity:1}}
+#trick .card.fly{animation:flyIn .34s cubic-bezier(.2,.85,.25,1) both}
+.ghost{position:absolute;z-index:7;pointer-events:none;transition:translate .45s cubic-bezier(.5,0,.75,.4),scale .45s ease-in,opacity .45s ease-in}
+@media (prefers-reduced-motion:reduce){#trick .card.fly{animation:none}.ghost{transition:none}}
 #trick .p0{left:50%;bottom:0;transform:translateX(-50%)}
 #trick .p2{left:50%;top:0;transform:translateX(-50%)}
 #trick .p1{left:0;top:50%;transform:translateY(-50%) rotate(-7deg)}
@@ -286,7 +290,7 @@ const ANNSHORT=['','','K90','K60','K30','Schw'];
 const DEFAULTS={names:['Die Ratte','Der Hund','Häuptling','Legolas'],gpr:4,rounds:5,neunen:false,
   dullen:true,zweiteDulle:true,dulleLetzter:false,
   fuchsAktiv:true,
-  hochzeit:true,solos:{D:true,B:true,I:true,G:true,F:true,C:true,S:true,H:true,K:true},soloistLeads:true,armut:true,ramsch:true,sau:true,
+  hochzeit:true,solos:{D:true,B:true,I:true,G:true,F:true,C:true,S:true,H:true,K:true},soloistLeads:true,pflichtsolo:true,armut:true,ramsch:true,sau:true,
   sonder:{fuchs:true,karlchen:true,doko:true,gegenAlte:true},
   banter:'normal',showTrump:true,confirmTap:false,speed:'normal',avatars:[0,1,2,3],
   chars:['Die Ratte','Der Hund','Häuptling','Legolas'],me:0,pflicht:true,pflichtAugen:30};
@@ -323,7 +327,7 @@ function load(){
   if(AUTO)S.speed='test';
 }
 function save(){if(isClient())return;try{localStorage.setItem('doko.v1',JSON.stringify({S,E,G}))}catch(e){}if(isHostMP())publishSoon()}
-function newEvening(){return{games:[],started:Date.now(),names:S?S.names.slice():DEFAULTS.names.slice()}}
+function newEvening(){return{soloDone:[false,false,false,false],games:[],started:Date.now(),names:S?S.names.slice():DEFAULTS.names.slice()}}
 const avOf=p=>{const a=((G&&G.R&&G.R.avatars)||S.avatars||[0,1,2,3]);return AV[a[p]]||AV[p]};
 const avImg=(p,cls)=>`<img class="av ${cls||''}" src="${avOf(p)}" alt="">`;
 const nm=p=>(G&&G.R?G.R.names[p]:S.names[p])||('Spieler '+(p+1));
@@ -391,7 +395,8 @@ function newGame(){
   clearTimeout(timer);
   const idx=E.games.length;const R=clone(S);
   if(idx===0)E.names=R.names.slice();
-  const dealer=idx%4;
+  if(!E.soloDone)E.soloDone=[false,false,false,false];
+  const dealer=regCount()%4;
   const deck=shuffle(makeDeck(R));const n=deck.length/4;
   G={vb:[null,null,null,null],idx,dealer,R,hands:[0,1,2,3].map(i=>deck.slice(i*n,(i+1)*n)),nT:n,mode:{kind:'normal'},party:[null,null,null,null],
     trick:[],tricks:[],turn:(dealer+1)%4,ann:{Re:0,Kontra:0},annBy:[0,0,0,0],revealed:[false,false,false,false],
@@ -399,6 +404,12 @@ function newGame(){
   _ctxKey='';
   if(E.nextSau&&R.sau){E.nextSau=false;G.mode={kind:'sau'};G.party=['S0','S1','S2','S3'];G.revealed=[true,true,true,true];G.phase='play';
     sortAll();save();render();toast('🐗 Schwarze Sau! Jeder spielt für sich – wer die zweite ♠D im Stich hat, spielt ein Solo gegen alle.',true);step();return}
+  // Vorführung: Abend ist durch, aber jemand hat sein Pflichtsolo noch nicht gespielt
+  if(R.pflichtsolo&&regCount()>=R.rounds*R.gpr){const nv=needVorf();if(nv.length){
+    const order=[1,2,3,4].map(i=>(dealer+i)%4);const f=order.find(p=>nv.includes(p));
+    G.forced=f;G.vb=[0,1,2,3].map(p=>p===f?null:'gesund');
+    sortAll();save();render();toast('Vorführung: '+nm(f)+' muss noch sein Pflichtsolo spielen.',true);
+    if(f===0&&!AUTO&&isHuman(0))showVorbehalt();else tryResolve();return}}
   sortAll();save();render();
   if(AUTO)resolveVorbehalt(botVorbehalt(0));else showVorbehalt();
 }
@@ -408,10 +419,10 @@ function resolveVorbehalt(humanChoice){
 }
 function tryResolve(){
   if(!G||G.phase!=='vorbehalt')return;if(!G.vb)G.vb=[null,null,null,null];
-  if(G.vb[0]==null)return;
+  if(G.vb[0]==null&&isHuman(0))return;
   const pend=[1,2,3].filter(p=>isHuman(p)&&G.vb[p]==null);
   if(pend.length){save();toast('Warte auf '+pend.map(nm).join(', ')+' …');return}
-  const ch=[0,1,2,3].map(p=>isHuman(p)?G.vb[p]:botVorbehalt(p));
+  const ch=[0,1,2,3].map(p=>G.vb[p]!=null?G.vb[p]:isHuman(p)?'gesund':botVorbehalt(p));
   const order=[1,2,3,4].map(i=>(G.dealer+i)%4);
   const soloP=order.find(p=>ch[p].startsWith('solo:'));
   let txt='';
@@ -419,10 +430,10 @@ function tryResolve(){
   if(armP!==undefined){G.phase='armut';G.arm={player:armP,cards:[],asked:0,ask:null};
     const ids=armMust(armP).map(c=>c.id);toast(nm(armP)+' hat eine Armut und gibt '+ids.length+(ids.length===1?' Trumpf':' Trümpfe')+' ab.',true);
     armGiveDone(armP,ids);return}
-  if(soloP!==undefined){G.mode={kind:'solo',solo:ch[soloP].slice(5),player:soloP};txt=nm(soloP)+' spielt '+SOLOS[G.mode.solo]+'!'}
+  if(soloP!==undefined){G.mode={kind:'solo',solo:ch[soloP].slice(5),player:soloP};G.isPflicht=!!(G.R.pflichtsolo&&E.soloDone&&!E.soloDone[soloP]);txt=nm(soloP)+' spielt '+SOLOS[G.mode.solo]+'!'}
   else{
     const hp=order.find(p=>ch[p]==='hochzeit');
-    if(hp!==undefined){G.mode={kind:'hochzeit',player:hp};G.hz={player:hp,partner:null,clar:null};txt=nm(hp)+' hat eine Hochzeit! Der erste fremde Stich (in den ersten 3) bestimmt den Partner.'}
+    if(hp!==undefined){G.mode={kind:'hochzeit',player:hp};G.hz={player:hp,partner:null,clar:null};txt=nm(hp)+' hat eine Hochzeit! Wer den ersten Fehlstich macht, spielt mit.'}
     else{const sp=[0,1,2,3].find(p=>countCD(G.hands[p])===2);
       if(sp!==undefined){G.mode={kind:'solo',solo:'K',player:sp,stille:true};if(sp===0)toast('Du spielst eine stille Hochzeit (allein).',false)}
       else txt='Alle gesund – Normalspiel.'}
@@ -479,8 +490,9 @@ function coreResolve(){
   }
   if(G.hz&&G.hz.clar===null){
     const t=G.tricks.length;
-    if(w!==G.hz.player){G.hz.partner=w;G.hz.clar=t;G.party[w]='Re';G.revealed=[true,true,true,true];ev.push(['hz',w])}
-    else if(t>=3){G.hz.clar=t;G.mode.alone=true;_ctxKey='';G.revealed=[true,true,true,true];ev.push(['hzalone'])}
+    const fehl=effSuit(G.trick[0].c)!=='T';
+    if(fehl&&w!==G.hz.player){G.hz.partner=w;G.hz.clar=t;G.party[w]='Re';G.revealed=[true,true,true,true];ev.push(['hz',w])}
+    else if(fehl||t>=3){G.hz.clar=t;G.mode.alone=true;_ctxKey='';G.revealed=[true,true,true,true];ev.push(['hzalone'])}
   }
   if(G.tricks.length===1&&G.R.pflicht&&G.mode.kind!=='ramsch'&&G.mode.kind!=='sau'){const e=eyesOf(G.tricks[0].plays);const pt=G.party[w];
     if(e>=(G.R.pflichtAugen||30)&&G.ann[pt]===0){G.ann[pt]=1;G.annBy[w]=Math.max(G.annBy[w],1);G.revealed[w]=true;ev.push(['pflicht',w,e])}}
@@ -548,7 +560,8 @@ function onAnn(){
 /* ================= KI ================= */
 function botVorbehalt(p){
   const h=G.hands[p];
-  let s=null;try{s=mcSolo(p)}catch(e){console.error(e);s=evalSolo(h)}
+  let s=null;try{s=mcSolo(p,G.forced===p)}catch(e){console.error(e);s=evalSolo(h)}
+  if(G.forced===p)return'solo:'+(s||'K');
   if(s)return'solo:'+s;
   if(G.R.armut&&normTrumps(h)<=3)return'armut';
   if(countCD(h)===2&&G.R.hochzeit)return'hochzeit';
@@ -606,6 +619,7 @@ function knownParties(v){
 function botTurn(p){
   if(!G||G.phase!=='play'||G.turn!==p||G.trick.length===4||isHuman(p))return;
   const t0=performance.now(),want=thinkTime(p),g=G,tl=G.trick.length,tn=G.tricks.length;
+  MC_BUDGET=Math.min(1100,Math.max(420,want-80));
   let d;try{d=mcDecide(p)}catch(e){console.error(e);d={card:botChoose(p),ann:0}}
   const wait=Math.max(0,want-(performance.now()-t0)-40);
   timer=setTimeout(()=>{
@@ -680,7 +694,8 @@ function botLead(p,L){
    gespielte Kreuz-Damen). Jede Verteilung wird mit jedem möglichen Zug zu Ende gespielt;
    gewählt wird der Zug mit dem besten Erwartungswert in Spielpunkten. */
 let SIM=false;
-const MC_MS=()=>AUTO?6:(G.R.speed==='fast'?300:420);
+let MC_BUDGET=0;
+const MC_MS=()=>AUTO?6:Math.max(420,MC_BUDGET||0);
 function seenIds(){const s=new Set();G.tricks.forEach(t=>t.plays.forEach(x=>s.add(x.c.id)));G.trick.forEach(x=>s.add(x.c.id));return s}
 function worldInfo(p){
   const seen=seenIds();G.hands[p].forEach(c=>seen.add(c.id));
@@ -788,7 +803,7 @@ function mcDecide(p){
   const sum=L.map(()=>0),sumA=L.map(()=>0);let n=0,fails=0,wsum=0;
   const t0=performance.now();const budget=MC_MS();
   SIM=true;try{
-    while(n<120&&(n<6||performance.now()-t0<budget)){
+    while(n<300&&(n<6||performance.now()-t0<budget)){
       G=REAL;let w=sampleWorld(p,I,fails>30);
       if(!w){fails++;if(fails>60)break;continue}
       const wt=histWeight(w,p);wsum+=wt;
@@ -807,9 +822,9 @@ function mcDecide(p){
     if(wsum>0&&sumA[ai]/wsum>sum[bi]/wsum+0.15){ann=nx;card=L[ai]}}
   return{card:L0.find(c=>c.id===card.id)||card,ann};
 }
-function mcSolo(p){
+function mcSolo(p,forced){
   const R=G.R;const h=G.hands[p];const REAL=G;
-  const cands=Object.keys(SOLOS).filter(k=>{if(!R.solos[k])return false;
+  const cands=Object.keys(SOLOS).filter(k=>{if(!R.solos[k])return false;if(forced)return true;
     const cx=ctxFor({kind:'solo',solo:k},R);const tr=h.filter(c=>cx.rank[key(c)]!==undefined);
     const fe=h.filter(c=>cx.rank[key(c)]===undefined);const aces=fe.filter(c=>c.r==='A').length;
     if('CSHK'.includes(k))return tr.length>=h.length*0.65;
@@ -820,7 +835,7 @@ function mcSolo(p){
   if(!cands.length)return null;
   const both=countCD(h)===2;
   const unseen=makeDeck(R).filter(c=>!h.some(x=>x.id===c.id));
-  const N=AUTO?4:24;
+  const N=AUTO?4:(forced?16:36);
   const run=(mode,hands)=>{
     const party=[0,1,2,3].map(q=>mode.kind==='normal'?(countCD(hands[q])?'Re':'Kontra'):(q===mode.player?'Re':'Kontra'));
     G={idx:REAL.idx,dealer:REAL.dealer,R,hands,nT:REAL.nT,mode,party,trick:[],tricks:[],
@@ -836,7 +851,10 @@ function mcSolo(p){
     let sb=0;for(const d of deals)sb+=run(Object.assign({},base),d.map(x=>x.slice()));ev.base=sb/N;
     for(const k of cands){let sm=0;for(const d of deals)sm+=run({kind:'solo',solo:k,player:p},d.map(x=>x.slice()));ev[k]=sm/N}
   }finally{G=REAL;_ctxKey='';SIM=false}
-  let best=null,bv=Math.max(ev.base+1,1);
+  if(forced){let b=null,v=-1e9;for(const k of cands)if(ev[k]>v){v=ev[k];b=k}return b}
+  let margin=1;
+  if(R.pflichtsolo&&E.soloDone&&!E.soloDone[p]){const tot=R.rounds*R.gpr,pr=Math.min(1,regCount()/tot);margin=1-1.7*pr}
+  let best=null,bv=Math.max(ev.base+margin,margin>0?1:-0.8);
   for(const k of cands)if(ev[k]>bv){bv=ev[k];best=k}
   return best;
 }
@@ -1012,14 +1030,18 @@ function computeResult(light){
 function endGame(){
   G.phase='done';clearTimeout(timer);
   G.result=computeResult(false);G.result.label=modeLabel();const scores=G.result.scores,W=G.result.W;
-  E.games.push({dealer:G.dealer,label:modeLabel(),short:shortLabel(),scores,W});
+  const pf=!!(G.mode.kind==='solo'&&!G.mode.stille&&!G.mode.sau&&G.R.pflichtsolo&&E.soloDone&&!E.soloDone[G.mode.player]);
+  if(pf)E.soloDone[G.mode.player]=true;
+  E.games.push({dealer:G.dealer,label:modeLabel()+(pf?' (Pflichtsolo)':''),short:(pf?'P':'')+shortLabel(),scores,W,adv:!pf});
   E.nextSau=!!(G.R.sau&&scores.every(v=>v===0));
   save();render();
   if(AUTO){window.__games=(window.__games||0)+1;setTimeout(nextGame,1);return}
   setTimeout(showResult,delay(1));
 }
 function shortLabel(){const m=G.mode;if(m.kind==='normal')return'N';if(m.kind==='ramsch')return'R';if(m.kind==='armut')return'A';if(m.sau)return'SS';if(m.kind==='hochzeit')return m.alone?'H(a)':'H';if(m.stille)return'SH';return{D:'DS',B:'BS',I:'KI',G:'GI',F:'FL',C:'♣S',S:'♠S',H:'♥S',K:'♦S'}[m.solo]}
-function eveningDone(){return E.games.length>=(G?G.R:S).rounds*(G?G.R:S).gpr}
+function regCount(){return E.games.filter(g=>g.adv!==false).length}
+function needVorf(){const R=G?G.R:S;if(!R.pflichtsolo)return[];const sd=E.soloDone||[false,false,false,false];return[0,1,2,3].filter(p=>!sd[p])}
+function eveningDone(){const R=G?G.R:S;return regCount()>=R.rounds*R.gpr&&needVorf().length===0}
 function nextGame(){closeModal();if(eveningDone()){if(AUTO){window.__eveningDone=true;return}showEveningEnd();return}newGame()}
 
 /* ================= Darstellung ================= */
@@ -1059,10 +1081,10 @@ function seatChips(p,kp){
 }
 function render(){
   if(!G)return;
-  const R=G.R;const gi=G.idx;
+  const R=G.R;const gi=G.phase==='done'?Math.max(0,regCount()-(E.games.length&&E.games[E.games.length-1].adv!==false?1:0)):regCount();
   const rnd=Math.floor(gi/R.gpr)+1,gnum=gi%R.gpr+1;
   const tot=[0,1,2,3].map(p=>E.games.reduce((s,g)=>s+g.scores[p],0));
-  $('#info').innerHTML=`<b>Runde ${Math.min(rnd,R.rounds)}/${R.rounds} · Spiel ${gnum}/${R.gpr}</b><div class="sub">${esc(modeLabel())}${G.foxActive&&G.foxOwner===0&&G.hands[0].some(c=>isSuperFox(c))?' · 🦊 dein Fuchs ist aktiv':''}${G.ann.Re||G.ann.Kontra?' · '+[G.ann.Re?annLabel('Re',G.ann.Re):'',G.ann.Kontra?(G.ann.Kontra===1?'Kontra':'Kontra '+ANN[G.ann.Kontra]):''].filter(Boolean).join(' / '):''}</div>`;
+  $('#info').innerHTML=`<b>${G.forced!=null?'Vorführung':`Runde ${Math.min(rnd,R.rounds)}/${R.rounds} · Spiel ${Math.min(gnum,R.gpr)}/${R.gpr}`}${G.isPflicht?' · Pflichtsolo':''}</b><div class="sub">${esc(modeLabel())}${G.foxActive&&G.foxOwner===0&&G.hands[0].some(c=>isSuperFox(c))?' · 🦊 dein Fuchs ist aktiv':''}${G.ann.Re||G.ann.Kontra?' · '+[G.ann.Re?annLabel('Re',G.ann.Re):'',G.ann.Kontra?(G.ann.Kontra===1?'Kontra':'Kontra '+ANN[G.ann.Kontra]):''].filter(Boolean).join(' / '):''}</div>`;
   const kp=G.phase==='vorbehalt'?[null,null,null,null]:knownParties(0);
   const won=p=>G.tricks.filter(t=>t.winner===p).length;
   for(const p of[1,2,3]){
@@ -1074,10 +1096,7 @@ function render(){
   $('#bar').className=G.phase==='play'&&G.turn===0&&G.trick.length<4?'turn':'';
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
   // Stich
-  let th='';
-  if(G.trick.length){const isLast=G.tricks.length===G.nT-1;const wi=trickWinner(G.trick,isLast);
-    G.trick.forEach((x,i)=>th+=cardHTML(x.c,'p'+x.p+(i===wi?' win':'')))}
-  $('#trick').innerHTML=th;
+  renderTrick();
   let msg='';
   if(G.phase==='play'){
     if(G.trick.length===4)msg=nm(G.trick[trickWinner(G.trick,G.tricks.length===G.nT-1)].p)+' bekommt den Stich';
@@ -1096,6 +1115,39 @@ function render(){
     b.textContent=armed?'✓ '+annLabel(pt,nx)+'?':annLabel(pt,nx);}
   else{b.style.visibility='hidden';armed=false}
   $('#bLast').disabled=!G.tricks.length;
+}
+/* ---- Animationen: Karten fliegen vom Spieler auf den Tisch, volle Stiche zum Gewinner ---- */
+const ANIM={key:'',seen:new Set(),tricks:-1,idx:-1,tapRect:null};
+function seatPoint(p,tr){
+  if(p===0){const r=ANIM.tapRect||$('#hand').getBoundingClientRect();return{x:r.left+r.width/2-tr.left,y:r.top+(ANIM.tapRect?r.height/2:20)-tr.top}}
+  const el=$('#s'+p),a=el&&(el.querySelector('.av')||el);const r=a.getBoundingClientRect();return{x:r.left+r.width/2-tr.left,y:r.top+r.height/2-tr.top}
+}
+function renderTrick(){
+  const box=$('#trick');const tb=$('#table');
+  const isLast=G.tricks.length===G.nT-1;const wi=G.trick.length?trickWinner(G.trick,isLast):-1;
+  const key=G.idx+'|'+G.tricks.length+'|'+G.trick.map(x=>x.c.id).join(',')+'|'+wi+'|'+(G.R.showTrump?1:0)+'|'+(G.foxActive?1:0);
+  if(key===ANIM.key)return;
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // vorherigen vollen Stich zum Gewinner fliegen lassen
+  const newTrickDone=ANIM.idx===G.idx&&G.tricks.length===ANIM.tricks+1&&G.trick.length===0&&box.children.length>=4;
+  if(newTrickDone&&!reduce&&!AUTO){
+    const t=G.tricks[G.tricks.length-1],tr=tb.getBoundingClientRect(),dst=seatPoint(t.winner,tr);
+    [...box.children].forEach(el=>{const r=el.getBoundingClientRect();const g=el.cloneNode(true);g.classList.remove('fly');
+      g.style.cssText=`left:${r.left-tr.left}px;top:${r.top-tr.top}px;width:${r.width}px;height:${r.height}px;transform:none;margin:0`;
+      g.classList.add('ghost');tb.appendChild(g);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{g.style.translate=`${dst.x-(r.left-tr.left+r.width/2)}px ${dst.y-(r.top-tr.top+r.height/2)}px`;g.style.scale='.35';g.style.opacity='0'}));
+      setTimeout(()=>g.remove(),520)});
+  }
+  if(G.trick.length===0||ANIM.idx!==G.idx||G.tricks.length!==ANIM.tricks)ANIM.seen=new Set();
+  ANIM.key=key;ANIM.tricks=G.tricks.length;ANIM.idx=G.idx;
+  box.innerHTML=G.trick.map((x,i)=>cardHTML(x.c,'p'+x.p+(i===wi?' win':''))).join('');
+  const tr=tb.getBoundingClientRect();
+  [...box.children].forEach((el,i)=>{const x=G.trick[i];if(ANIM.seen.has(x.c.id))return;ANIM.seen.add(x.c.id);
+    if(reduce||AUTO)return;
+    const r=el.getBoundingClientRect(),src=seatPoint(x.p,tr);
+    el.style.setProperty('--fx',(src.x-(r.left-tr.left+r.width/2))+'px');el.style.setProperty('--fy',(src.y-(r.top-tr.top+r.height/2))+'px');
+    el.classList.add('fly')});
+  ANIM.tapRect=null;
 }
 function layoutHand(){
   const el=$('#hand');const cards=[...el.children];const n=cards.length;if(!n)return;
@@ -1308,7 +1360,7 @@ async function hostTable(){
     if(!room.peers().some(p=>!p.isMe&&p.presence&&p.presence.s&&!p.presence.s.closed))break;
     try{await room.leave()}catch(e){}room=null}
   if(!room)return mpUnavailable();
-  MP={role:'host',room,code,seatPeer:[null,null,null,null],lastN:{},ev:[],evN:0,v:0,started:false,taken:{},myChar:S.me};
+  MP={role:'host',room,code,seatPeer:[null,null,null,null],lastN:{},ev:[],evN:0,v:0,started:false,taken:{},myChar:S.me,pk:{},keys:{}};
   room.onPeers(onHostPeers,()=>{});
   showWho(()=>{MP.myChar=S.me;publish();showLobby()},'Deine Figur am Tisch');
 }
@@ -1337,6 +1389,7 @@ function onHostPeers(ch){
   }
   for(const pe of ch.peers){
     if(pe.isMe||pe.kind!=='viewer')continue;const pr=pe.presence||{};
+    if(typeof pr.pk==='string'&&pr.pk.length<200&&MP.pk[pe.peer]!==pr.pk){MP.pk[pe.peer]=pr.pk;delete MP.keys[pe.peer];dirty=true}
     const cur=Object.keys(MP.taken).find(k=>MP.taken[k]===pe.peer);
     if(cur==null&&Number.isInteger(pr.want)&&pr.want>=0&&pr.want<4&&pr.want!==MP.myChar&&MP.taken[pr.want]==null){
       MP.taken[pr.want]=pe.peer;dirty=true;
@@ -1349,7 +1402,7 @@ function onHostPeers(ch){
   }
   if(dirty)publish();
 }
-function validVb(p,v){if(typeof v!=='string')return false;if(v==='gesund')return true;
+function validVb(p,v){if(typeof v!=='string')return false;if(G.forced===p&&!v.startsWith('solo:'))return false;if(v==='gesund')return true;
   if(v==='armut')return!!G.R.armut&&normTrumps(G.hands[p])<=3;
   if(v==='hochzeit')return!!G.R.hochzeit&&countCD(G.hands[p])===2;
   if(v.startsWith('solo:'))return!!G.R.solos[v.slice(5)];return false}
@@ -1364,23 +1417,53 @@ function hostIntent(p,i){
 function botReply(p){const bots=[1,2,3].filter(q=>q!==p&&!isHuman(q));if(!bots.length)return;const q=pick(bots);
   setTimeout(()=>{if(!G)return;const t=pick(SPRUCH.reply[charOf(q)]).replace(/\{v\}/g,nm(p));say(q,t)},1300)}
 function mpEvent(e){if(!MP||MP.role!=='host')return;e.n=++MP.evN;MP.ev.push(e);if(MP.ev.length>8)MP.ev.shift();publishSoon()}
+/* ---- Verdeckte Karten: Schlüsseltausch (ECDH P-256) und Verschlüsselung (AES-GCM) ---- */
+const SUB=window.crypto&&crypto.subtle;
+let _kp=null,_pub=null;
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))),unb64=str=>Uint8Array.from(atob(str),c=>c.charCodeAt(0));
+async function myKeys(){if(!SUB)return null;if(!_kp)_kp=await SUB.generateKey({name:'ECDH',namedCurve:'P-256'},false,['deriveKey']);return _kp}
+async function myPub(){if(!SUB)return'';if(_pub)return _pub;const k=await myKeys();_pub=b64(await SUB.exportKey('raw',k.publicKey));return _pub}
+async function derive(pubB64){const k=await myKeys();const pub=await SUB.importKey('raw',unb64(pubB64),{name:'ECDH',namedCurve:'P-256'},false,[]);
+  return SUB.deriveKey({name:'ECDH',public:pub},k.privateKey,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function hostKeyFor(peer){if(!SUB)return null;if(MP.keys[peer])return MP.keys[peer];const pk=MP.pk[peer];if(!pk)return null;
+  try{MP.keys[peer]=await derive(pk)}catch(e){return null}return MP.keys[peer]}
+let _hostKey=null,_hostKeyFor='';
+async function clientKey(hk){if(!SUB||!hk)return null;if(_hostKeyFor!==hk){_hostKey=await derive(hk);_hostKeyFor=hk}return _hostKey}
+async function seal(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await SUB.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)));
+  return b64(iv)+'.'+b64(ct)}
+async function unseal(key,str){const[a,b]=String(str).split('.');const pt=await SUB.decrypt({name:'AES-GCM',iv:unb64(a)},key,unb64(b));return JSON.parse(new TextDecoder().decode(pt))}
 let pubT=null;function publishSoon(){clearTimeout(pubT);pubT=setTimeout(publish,25)}
 const RKEYS=['names','avatars','gpr','rounds','neunen','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','solos','soloistLeads','sonder','pflicht','pflichtAugen','banter'];
 function encG(){const g=G,cc=c=>CH[c.id];
-  return{i:g.idx,d:g.dealer,n:g.nT,ph:g.phase[0],tu:g.turn,m:g.mode,hd:g.hands.map(h=>h.map(cc).join('')),
+  const done=g.phase==='done',open=p=>done||g.revealed[p];
+  const secondFoxOut=g.foxActive&&[...g.tricks.flatMap(t=>t.plays),...g.trick].some(x=>x.c.s==='D'&&x.c.r==='A'&&x.c.id!==g.firstFoxId);
+  return{i:g.idx,d:g.dealer,n:g.nT,ph:g.phase[0],tu:g.turn,m:g.mode,hc:g.hands.map(h=>h.length),
     tr:g.trick.map(x=>x.p+cc(x.c)).join(''),ts:g.tricks.map(t=>t.plays.map(x=>x.p+cc(x.c)).join('')+t.winner+t.wi).join('.'),
-    pa:g.party.map(x=>x==='Re'?'R':x==='Kontra'?'K':'-').join(''),an:[g.ann.Re,g.ann.Kontra],ab:g.annBy,rv:g.revealed.map(x=>x?1:0).join(''),pl:g.played,
-    ff:g.firstFoxId,fa:g.foxActive?1:0,fc:g.foxChecked?1:0,fb:g.foxBoth?1:0,fo:g.foxOwner==null?null:g.foxOwner,hz:g.hz,
-    pd:g.pend?{t:g.pend.type,p:g.pend.p}:null,ap:g.arm?g.arm.player:null,an:g.arm?(g.arm.n!=null?g.arm.n:g.arm.cards.length):0,
+    pa:g.party.map((x,p)=>!open(p)?'-':x==='Re'?'R':x==='Kontra'?'K':'-').join(''),an:[g.ann.Re,g.ann.Kontra],ab:g.annBy,rv:g.revealed.map(x=>x?1:0).join(''),pl:g.played,
+    ff:g.firstFoxId,fa:(secondFoxOut||done)&&g.foxActive?1:0,fc:g.foxChecked?1:0,hz:g.hz,
+    fz:g.forced==null?null:g.forced,pf:g.isPflicht?1:0,pd:g.pend?{t:g.pend.type,p:g.pend.p}:null,ap:g.arm?g.arm.player:null,aq:g.arm?(g.arm.n!=null?g.arm.n:g.arm.cards.length):0,
     vb:[0,1,2,3].map(p=>g.phase==='vorbehalt'&&isHuman(p)&&(!g.vb||g.vb[p]==null)?1:0).join('')}}
 const bytes=o=>new TextEncoder().encode(JSON.stringify(o)).length;
 function publish(){
+  if(!MP||MP.role!=='host')return;
+  MP.pubChain=(MP.pubChain||Promise.resolve()).then(publishNow).catch(e=>console.error(e));
+}
+async function publishNow(){
   if(!MP||MP.role!=='host')return;MP.v++;
-  const sn={h:1,v:MP.v,code:MP.code,hc:MP.myChar,tk:MP.taken,st:MP.started?1:0,ev:MP.ev.slice()};
-  if(MP.started&&G){sn.g=encG();const R={};RKEYS.forEach(k=>R[k]=G.R[k]);sn.R=R;sn.E=E.games.map(g=>g.scores.join(',')+','+(g.short||''))}
+  const sn={h:1,v:MP.v,code:MP.code,hc:MP.myChar,tk:MP.taken,st:MP.started?1:0,ev:MP.ev.slice(),hk:await myPub()};
+  if(MP.started&&G){sn.g=encG();
+    // Jede Hand nur für ihren Besitzer verschlüsselt (ECDH + AES-GCM)
+    const hx={};
+    for(let p=1;p<4;p++){const peer=MP.seatPeer[p];if(!peer)continue;
+      const payload={h:G.hands[p].map(c=>CH[c.id]).join(''),pa:G.party[p]==='Re'?'R':G.party[p]==='Kontra'?'K':'-',fa:G.foxActive&&G.foxOwner===p?1:0};
+      if(!SUB||MP.pk[peer]===''){hx[p]='P:'+JSON.stringify(payload);continue} // Gerät ohne Verschlüsselung (sehr alt)
+      const key=await hostKeyFor(peer);if(!key)continue;
+      hx[p]=await seal(key,{h:G.hands[p].map(c=>CH[c.id]).join(''),pa:G.party[p]==='Re'?'R':G.party[p]==='Kontra'?'K':'-',fa:G.foxActive&&G.foxOwner===p?1:0})}
+    sn.hx=hx;const R={};RKEYS.forEach(k=>R[k]=G.R[k]);sn.R=R;sn.E=E.games.map(g=>g.scores.join(',')+','+(g.short||'')+','+(g.adv===false?0:1));sn.sd=(E.soloDone||[]).map(x=>x?1:0)}
   while(bytes({s:sn})>3900&&sn.ev.length)sn.ev.shift();
   while(bytes({s:sn})>3900&&sn.E&&sn.E.length>1)sn.E.shift();
-  MP.room.presence({s:sn}).catch(()=>{});
+  if(!MP||MP.role!=='host')return;
+  await MP.room.presence({s:sn}).catch(()=>{});
 }
 async function leaveMP(){
   const m=MP;MP=null;clearTimeout(timer);
@@ -1399,6 +1482,7 @@ function joinTable(){
     const lobby=await getRoom();if(!lobby)return mpUnavailable();
     let room;try{room=await lobby.join('doko-'+code)}catch(e){return mpUnavailable()}
     MP={role:'client',room,code,seq:0,lastV:0,lastEv:-1,hostPeer:null,myPeer:null,myChar:null,mySeat:0,want:null,modal:null};
+    room.presence({pk:await myPub()}).catch(()=>{});
     room.onPeers(onClientPeers,()=>{});
     setTimeout(()=>{if(MP&&MP.role==='client'&&!MP.hostPeer){const m=MP;MP=null;m.room.leave().catch(()=>{});
       openModal('<h2>Kein Tisch gefunden</h2><p>Unter diesem Code ist gerade niemand. Stimmt der Code und ist der Gastgeber online?</p><div class="btns"><button class="primary" data-act="x">OK</button></div>');bindActs({x:showStart})}},9000);
@@ -1412,12 +1496,16 @@ function onClientPeers(ch){
   const host=ch.peers.find(p=>!p.isMe&&p.presence&&p.presence.s&&p.presence.s.h===1&&p.presence.s.code===MP.code);
   if(!host)return;MP.hostPeer=host.peer;const sn=host.presence.s;
   if(sn.closed)return hostGone();
-  if(typeof sn.v!=='number'||sn.v<=MP.lastV)return;MP.lastV=sn.v;try{clientApply(sn)}catch(e){console.error(e)}
+  if(typeof sn.v!=='number'||sn.v<=MP.lastV)return;MP.lastV=sn.v;
+  MP.applyChain=(MP.applyChain||Promise.resolve()).then(async()=>{if(!isClient()||sn.v<MP.lastV)return;let mine=null;
+    try{if(sn.g&&sn.hx){const mc=Object.keys(sn.tk||{}).find(c=>sn.tk[c]===MP.myPeer);if(mc!=null){const st=(+mc-sn.hc+4)%4,blob=sn.hx[st];
+      if(typeof blob==='string'&&blob.startsWith('P:'))mine=JSON.parse(blob.slice(2));else if(blob){const k=await clientKey(sn.hk);if(k)mine=await unseal(k,blob)}}}}catch(e){console.error(e)}
+    try{clientApply(sn,mine)}catch(e){console.error(e)}});
 }
 function hostGone(){const m=MP;MP=null;try{m&&m.room.leave().catch(()=>{})}catch(e){}
   openModal('<h2>Tisch geschlossen</h2><p>Der Gastgeber hat den Tisch verlassen.</p><div class="btns"><button class="primary" data-act="x">OK</button></div>');
   bindActs({x:()=>{G=null;E=null;load();_ctxKey='';if(G)render();showStart()}});}
-function clientApply(sn){
+function clientApply(sn,own){
   const mine=Object.keys(sn.tk||{}).find(k=>sn.tk[k]===MP.myPeer);
   if(mine==null){
     if(MP.want!=null&&sn.tk[MP.want]==null&&MP.want!==sn.hc){openModal('<h2>Platz wird reserviert …</h2>',false,'pick');return}
@@ -1440,12 +1528,13 @@ function clientApply(sn){
   const m=Object.assign({},g.m);if(m.player!=null)m.player=rot(m.player);
   const prevIdx=G&&G.idx,prevPh=G&&G.phase;
   G={idx:g.i,dealer:rot(g.d),R,nT:g.n,phase:{v:'vorbehalt',p:'play',d:'done',a:'armut'}[g.ph],turn:rot(g.tu),mode:m,
-    hands:ra(g.hd.map(h=>[...h].map(c=>byC[c]))),trick:pp(g.tr),tricks,party:ra([...g.pa].map(x=>x==='R'?'Re':x==='K'?'Kontra':null)),
-    ann:{Re:g.an[0],Kontra:g.an[1]},annBy:ra(g.ab),revealed:ra([...g.rv].map(x=>x==='1')),played:ra(g.pl),firstFoxId:g.ff,foxActive:!!g.fa,foxChecked:!!g.fc,foxBoth:!!g.fb,
-    foxOwner:g.fo==null?undefined:rot(g.fo),hz:g.hz?{player:rot(g.hz.player),partner:g.hz.partner==null?null:rot(g.hz.partner),clar:g.hz.clar}:null,
-    vbMe:g.vb[s]==='1',result:null,pend:g.pd?{type:g.pd.t,p:rot(g.pd.p)}:null,armP:g.ap==null?null:rot(g.ap),armN:g.an||0};
-  _ctxKey='';sortAll();
-  E={names:R.names,games:(sn.E||[]).map(str=>{const a=str.split(',');return{scores:ra(a.slice(0,4).map(Number)),short:a[4]}})};
+    hands:ra(g.hc.map((n,q)=>q===s&&own?[...own.h].map(c=>byC[c]):Array.from({length:n},()=>({id:-1,s:'X',r:'X'})))),trick:pp(g.tr),tricks,
+    party:ra([...g.pa].map((x,q)=>{if(q===s&&own)x=own.pa;return x==='R'?'Re':x==='K'?'Kontra':null})),
+    ann:{Re:g.an[0],Kontra:g.an[1]},annBy:ra(g.ab),revealed:ra([...g.rv].map(x=>x==='1')),played:ra(g.pl),firstFoxId:g.ff,foxActive:!!(g.fa||(own&&own.fa)),foxChecked:!!g.fc,foxBoth:false,
+    foxOwner:own&&own.fa?0:undefined,hz:g.hz?{player:rot(g.hz.player),partner:g.hz.partner==null?null:rot(g.hz.partner),clar:g.hz.clar}:null,
+    vbMe:g.vb[s]==='1',result:null,pend:g.pd?{type:g.pd.t,p:rot(g.pd.p)}:null,armP:g.ap==null?null:rot(g.ap),armN:g.aq||0,forced:g.fz==null?undefined:rot(g.fz),isPflicht:!!g.pf};
+  _ctxKey='';sortHand(G.hands[0]);
+  E={names:R.names,soloDone:ra((sn.sd||[0,0,0,0]).map(x=>!!x)),games:(sn.E||[]).map(str=>{const a=str.split(',');return{scores:ra(a.slice(0,4).map(Number)),short:a[4],adv:a[5]!=='0'}})};
   if(MP.lastEv<0)MP.lastEv=sn.ev.reduce((x,e)=>Math.max(x,e.n),0);
   else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='t')toast(e.t);else if(e.k==='s')say(rot(e.p),e.t)}
   if(G.foxActive&&G.foxOwner===0&&MP.foxIdx!==G.idx){MP.foxIdx=G.idx;toast('🦊 Dein Fuchs ist aktiviert – dein zweiter Karo-As ist jetzt die höchste Karte.')}
@@ -1470,6 +1559,9 @@ function clientModals(force,prevIdx,prevPh){
 /* ================= Dialoge ================= */
 function showVorbehalt(){
   const h=G.hands[0];const two=countCD(h)===2;
+  if(G.forced===0){let b2='';for(const k of Object.keys(SOLOS))if(G.R.solos[k])b2+=`<button data-act="v" data-v="solo:${k}">${SOLOS[k]}</button>`;
+    openModal(`<h2>Vorführung</h2><p>Du hast an diesem Abend noch kein Pflichtsolo gespielt. Wähle jetzt dein Solo:</p><div class="vb">${b2}</div>`,true,'vb');
+    bindActs({v:b=>{if(isClient()){sendIntent('vb',b.dataset.v);openModal('<h2>Gewählt</h2><p>Warte …</p>',true,'vb')}else resolveVorbehalt(b.dataset.v)}});return}
   let btn=`<button class="primary wide" data-act="v" data-v="gesund">${two&&!G.R.hochzeit?'Gesund (stille Hochzeit)':two?'Gesund (stille Hochzeit – du spielst allein)':'Gesund'}</button>`;
   if(two&&G.R.hochzeit)btn+=`<button class="wide" data-act="v" data-v="hochzeit">💍 Hochzeit</button>`;
   if(G.R.armut&&normTrumps(h)<=3)btn+=`<button class="wide" data-act="v" data-v="armut">🪙 Armut (${normTrumps(h)} Trümpfe)</button>`;
@@ -1521,7 +1613,7 @@ function showScore(fromResult){
     h+=`<tr class="rsum"><td colspan="2">Runde ${r+1}</td>${rs.map(v=>`<td>${v>0?'+':''}${v}</td>`).join('')}</tr>`;
   }
   h+=`<tr class="tot"><td colspan="2">Gesamt</td>${cum.map(v=>`<td>${v>0?'+':''}${v}</td>`).join('')}</tr></table>`;
-  h+=`<p style="opacity:.65;font-size:12px">N Normal · H Hochzeit · SH stille Hochzeit · A Armut · R Ramsch · SS Schwarze Sau · DS Damen · BS Buben · KI/GI kleiner/großer Iwan · FL Fleischlos · ♣S/♠S/♥S/♦S Farbsoli. ${E.games.length} von ${R.rounds*R.gpr} Spielen.</p>`;
+  h+=`<p style="opacity:.65;font-size:12px">N Normal · H Hochzeit · SH stille Hochzeit · A Armut · R Ramsch · SS Schwarze Sau · P… Pflichtsolo (zählt nicht als Runde) · DS Damen · BS Buben · KI/GI kleiner/großer Iwan · FL Fleischlos · ♣S/♠S/♥S/♦S Farbsoli. ${E.games.length} von ${R.rounds*R.gpr} Spielen.</p>`;
   h+=`<div class="btns">${fromResult?'':HOME}<button class="primary" data-act="x">${fromResult?'Schließen':'← Zurück'}</button></div>`;
   openModal(h);bindActs({x:()=>fromResult&&G&&G.phase==='done'?showResult():closeModal()});
 }
@@ -1575,8 +1667,10 @@ function showRules(){
   <b>+2</b> für Re angesagt · <b>+2</b> für Kontra angesagt · <b>+1</b> für jede weitere Ansage (keine 90, 60, 30, schwarz – beider Parteien)<br>
   Sonderpunkte im Normalspiel: Fuchs gefangen, Karlchen (♣B macht letzten Stich), Doppelkopf (Stich ≥ 40 Augen) je +1 für die Partei, die sie erzielt.<br>
   Solo: der Solist bekommt den dreifachen Spielwert, jeder Gegenspieler den einfachen.</p>
+  <h3>Pflichtsolo & Hochzeit</h3><p><b>Pflichtsolo:</b> Jeder spielt pro Abend ein Pflichtsolo. Das erste Solo eines Spielers ist sein Pflichtsolo: Es zählt nicht als Spiel der Runde, derselbe Geber gibt danach noch einmal. Weitere Soli zählen normal. Wer am Ende des Abends noch keins gespielt hat, muss es in der <b>Vorführung</b> nachholen.</p>
+  <p><b>Hochzeit:</b> Partner wird, wer den ersten Fehlstich macht. Macht der Hochzeiter ihn selbst oder gibt es in den ersten 3 Stichen keinen Fehlstich, spielt er allein.</p>
   <h3>Armut, Ramsch & Schwarze Sau</h3><p><b>Armut:</b> Wer höchstens 3 Trümpfe hat, kann Armut ansagen und gibt genau seine Trümpfe ab (0 bis 3 Karten, nur Trümpfe). Der Reihe nach (links beginnend) darf man annehmen; wer annimmt, gibt gleich viele beliebige Karten zurück und sagt an, wie viele Trümpfe zurückgehen (z. B. „2 zurück“). Beide spielen zusammen Re. Vorhand bleibt Vorhand – durch Abgeben oder Annehmen kommt niemand raus. Soli gehen vor Armut, Armut geht vor Hochzeit.</p>
-  <p><b>Ramsch:</b> Nimmt niemand die Armut an, wird geramscht: jeder für sich, ohne Ansagen. Wer die meisten Augen holt, verliert wie ein Solo (−3, die anderen je +1; bei Gleichstand teilen sich die Verlierer).</p>
+  <p><b>Ramsch:</b> Nimmt niemand die Armut an, wird geramscht: jeder für sich, ohne Ansagen. Wer die meisten Augen holt, verliert wie ein Solo: −3, die anderen je +1 (bei Gleichstand teilen sich die Verlierer).</p>
   <p><b>Schwarze Sau:</b> Endet ein Spiel mit 0 Punkten für alle, ist das nächste Spiel eine Schwarze Sau: Erst spielt jeder für sich. Wer die zweite ♠D in seinen Stich bekommt, wählt sofort ein Solo und spielt es ab dem nächsten Stich gegen die anderen drei (normale Solo-Wertung, Ansagen ab dann möglich). Bereits gemachte Stiche zählen mit.</p>
   <h3>Ansagen</h3><p>Die Parteien sind nicht offen: Wer „Re“ sagt (mit ♣D) oder „Kontra“ (ohne ♣D), zeigt an, dass er gewinnen will.${R.pflicht?` <b>Pflichtansage:</b> Hat der 1. Stich ${R.pflichtAugen} Augen oder mehr, muss der Spieler, der ihn macht, ansagen – sonst ist Ansagen freiwillig.`:''}</p><p>Re/Kontra geht bis zum Beginn des 2. Stichs, keine 90 bis zum Beginn des 3., keine 60 bis zum 4., keine 30 bis zum 5., schwarz bis zum 6. Stich. Absagen (keine 90 …) gehen nur, wenn die eigene Partei vorher Re bzw. Kontra gesagt hat. Bei einer Hochzeit verschiebt sich alles um die Stiche bis zur Klärung. Den Ansage-Knopf zweimal tippen.</p>
   <div class="btns">${HOME}<button class="primary" data-act="x">← Zurück</button></div>`);bindActs({x:showMenu});
@@ -1594,7 +1688,7 @@ function showSettings(){
   h+=`<h3>Ansagen</h3>`+cb('pflicht',s.pflicht,'Pflichtansage','Wer den 1. Stich macht, muss ansagen, wenn er so viele Augen hat:')+`<label class="opt"><span>Pflicht ab Augen im 1. Stich</span><input type="number" id="pflichtAugen" min="1" max="44" value="${s.pflichtAugen}"></label>`;
   h+=`<h3>Füchse</h3>`+cb('fuchsAktiv',s.fuchsAktiv,'Füchse aktivieren','Wer beide ♦A hat und mit dem ersten den Stich macht, hat mit dem zweiten die höchste Karte');
   h+=`<h3>Vorbehalte</h3>`+cb('hochzeit',s.hochzeit,'Hochzeit erlaubt','Sonst spielt der Besitzer beider ♣D eine stille Hochzeit')+
-    Object.keys(SOLOS).map(k=>cb('solo_'+k,s.solos[k],SOLOS[k])).join('')+cb('soloistLeads',s.soloistLeads,'Solist spielt aus')+cb('armut',s.armut,'Armut erlaubt','Mit höchstens 3 Trümpfen nur die Trümpfe abgeben')+cb('ramsch',s.ramsch,'Ramsch, wenn niemand die Armut nimmt','Sonst wird neu gegeben')+cb('sau',s.sau,'Schwarze Sau nach einem 0-Punkte-Spiel','Jeder für sich; wer die 2. ♠D im Stich hat, spielt ein Solo nach Wahl');
+    Object.keys(SOLOS).map(k=>cb('solo_'+k,s.solos[k],SOLOS[k])).join('')+cb('soloistLeads',s.soloistLeads,'Solist spielt aus')+cb('pflichtsolo',s.pflichtsolo,'Pflichtsolo','Jeder muss pro Abend ein Solo spielen; es zählt nicht als Runde, der Geber gibt noch mal')+cb('armut',s.armut,'Armut erlaubt','Mit höchstens 3 Trümpfen nur die Trümpfe abgeben')+cb('ramsch',s.ramsch,'Ramsch, wenn niemand die Armut nimmt','Sonst wird neu gegeben')+cb('sau',s.sau,'Schwarze Sau nach einem 0-Punkte-Spiel','Jeder für sich; wer die 2. ♠D im Stich hat, spielt ein Solo nach Wahl');
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
   if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label>`;
@@ -1607,7 +1701,7 @@ function showSettings(){
     S.chars=[0,1,2,3].map(k=>g('c'+k).value.trim()||AVNAME[k]);
     S.pflichtAugen=Math.max(1,Math.min(44,parseInt(g('pflichtAugen').value)||30));
     S.gpr=Math.max(1,Math.min(12,parseInt(g('gpr').value)||4));S.rounds=Math.max(1,Math.min(20,parseInt(g('rounds').value)||5));
-    for(const k of['armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
+    for(const k of['pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
     S.speed=g('speed').value;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}S.banter=g('banter').value;
@@ -1620,7 +1714,7 @@ function showSettings(){
 }
 
 /* ================= Events & Start ================= */
-$('#hand').addEventListener('click',e=>{const c=e.target.closest('.card');if(c)humanPlay(+c.dataset.id)});
+$('#hand').addEventListener('click',e=>{const c=e.target.closest('.card');if(c){ANIM.tapRect=c.getBoundingClientRect();humanPlay(+c.dataset.id)}});
 $('#bAnn').addEventListener('click',onAnn);
 $('#bLast').addEventListener('click',()=>showLast(false));
 $('#bTalk').addEventListener('click',showTalk);
