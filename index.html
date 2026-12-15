@@ -164,7 +164,11 @@ table.sc tr.tot td{font-weight:800;font-size:14px;background:rgba(224,178,60,.25
 .bub.t::after{left:calc(50% - 5px);top:-4px}.bub.tl::after{left:34px}.bub.tr::after{left:auto;right:34px}.bub.b::after{left:22px;bottom:-4px}
 @keyframes bpop{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 #bTalk{padding:8px 10px}
-#bVoice,#bCam{padding:8px 10px}#bVoice.vcoff,#bCam.vcoff{opacity:.6}#bVoice.vclive,#bCam.vclive{background:#1f7a46;border-color:#4ade80}#bVoice.vcmute{background:#7a1f1f;border-color:#f87171}
+#bVoice,#bCam,#bSnd{padding:8px 10px}#bSnd.on{background:#1f7a46;border-color:#4ade80}
+#sndbar{position:fixed;left:6px;right:6px;z-index:45;display:flex;gap:6px;overflow-x:auto;padding:6px;border-radius:14px;background:rgba(8,20,14,.92);border:1px solid rgba(224,178,60,.45);box-shadow:0 6px 20px rgba(0,0,0,.5);-webkit-overflow-scrolling:touch;scrollbar-width:none}
+#sndbar.hidden{display:none}body.sndopen #bub0{bottom:88px!important}#sndbar button{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;max-width:86px;padding:6px 6px 4px;border-radius:10px;font-size:22px;line-height:1}
+@media (orientation:landscape) and (max-height:600px){#sndbar{padding:4px}#sndbar button{min-width:44px;padding:5px 6px;font-size:20px}#sndbar button small{display:none}}
+#sndbar button small{font-size:10px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78px}#bVoice.vcoff,#bCam.vcoff{opacity:.6}#bVoice.vclive,#bCam.vclive{background:#1f7a46;border-color:#4ade80}#bVoice.vcmute{background:#7a1f1f;border-color:#f87171}
 video.av.vid{object-fit:cover;background:#000;width:64px;height:64px}video.av.vid.self{transform:scaleX(-1)}#me video.av.vid{width:44px;height:44px}
 .talk{display:flex;flex-direction:column;gap:8px;margin-top:8px}.talk button{text-align:left}
 #chick{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(0,0,0,.6);transition:opacity .3s;padding:20px;text-align:center}
@@ -238,13 +242,14 @@ video.av.vid{object-fit:cover;background:#000;width:64px;height:64px}video.av.vi
     <button id="bAnn" class="ann" style="display:none">Re</button>
     <button id="bVoice" class="vcoff" style="display:none" aria-label="Sprachchat">🎙️</button>
     <button id="bCam" class="vcoff" style="display:none" aria-label="Kamera">📷</button>
+    <button id="bSnd" aria-label="Sounds">🔊</button>
     <button id="bTalk" aria-label="Sprüche">💬</button>
     <button id="bLast">Letzter Stich</button>
   </div>
   <div id="hand"></div>
 </div>
 <div id="modal" class="hidden"><div class="box" id="mbox"></div></div>
-<div id="toast"></div>
+<div id="toast"></div><div id="sndbar" class="hidden"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <path id="pH" d="M0 9C-3 5-10 0-10-4.5C-10-8-7.5-10-5-10C-2.5-10-.8-8.3 0-6.5C.8-8.3 2.5-10 5-10C7.5-10 10-8 10-4.5C10 0 3 5 0 9Z"/>
 <path id="pD" d="M0-10Q3.6-4.6 7.6 0Q3.6 4.6 0 10Q-3.6 4.6-7.6 0Q-3.6-4.6 0-10Z"/>
@@ -1253,7 +1258,7 @@ function render(){
   $('#bar').className=myT?'turn':'';
   if(myT&&S.vibrate!==false&&!document.body.classList.contains('myturn')){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
   document.body.classList.toggle('myturn',myT);document.body.classList.toggle('turnmsg',myT&&S.turnBadge!==false);
-  vcBtn();placeToast();
+  vcBtn();placeToast();{const sb=$('#sndbar');if(sb){if(isLand()){const hr=$('#hand').getBoundingClientRect();sb.style.bottom=(innerHeight-hr.top-26)+'px';sb.style.left=hr.left+'px'}else{const br=$('#bar').getBoundingClientRect();sb.style.bottom=(innerHeight-br.top+6)+'px';sb.style.left='6px'}}}
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
   vcAttach();
   // Stich
@@ -1389,7 +1394,7 @@ function sayEv(p,ev,v,prob,force){
 }
 const isLand=()=>matchMedia('(orientation:landscape) and (max-height:600px)').matches;
 function placeToast(){const t=$('#toast');if(!G){t.style.top='';t.style.bottom='';t.style.left='';return}
-  const land=isLand(),ref=land?$('#hand'):$('#bar');const r=ref.getBoundingClientRect();if(!r.height)return;
+  const land=isLand(),sb=$('#sndbar'),ref=sb&&!sb.classList.contains('hidden')?sb:land?$('#hand'):$('#bar');const r=ref.getBoundingClientRect();if(!r.height)return;
   t.style.top='auto';t.style.bottom=Math.max(8,innerHeight-r.top+6+(document.body.classList.contains('myturn')?40:0))+'px';
   if(land){const tb=$('#table').getBoundingClientRect();t.style.left=(tb.left+tb.width/2)+'px'}else t.style.left='50%'}
 function bubHits(el){const a=el.getBoundingClientRect();return[...document.querySelectorAll('.bub')].some(o=>{if(o===el||o.classList.contains('out'))return false;const b=o.getBoundingClientRect();
@@ -1449,6 +1454,62 @@ function banterEnd(r){
 let slowTimer=null;
 function armSlow(){clearTimeout(slowTimer);if(!G||G.phase!=='play'||G.turn!==0||AUTO)return;const g=G,n=G.tricks.length*4+G.trick.length;
   slowTimer=setTimeout(()=>{if(G===g&&G.turn===0&&G.tricks.length*4+G.trick.length===n&&$('#modal').className==='hidden')sayEv(pick([1,2,3]),'slow',0,.9)},14000)}
+// ---------- Sound-Knöpfe (selbst erzeugt: Klänge per Web Audio, Sprüche per Sprachausgabe) ----------
+const SOUNDS=[
+  {id:'chicken',e:'🐔',l:'Gack!'},
+  {id:'reich',e:'💰',l:'Ich mach disch zu einem reichen Mann!',tts:'Ich mach disch zu einem reichen Mann!'},
+  {id:'wassagst',e:'🤔',l:'Was sagst?',tts:'Was sagst?'},
+  {id:'tusch',e:'🥁',l:'Ba-dum-tss!'},
+  {id:'fanfare',e:'🎺',l:'Täterätää!'},
+  {id:'spiel',e:'⏰',l:'Spiel endlich!',tts:'Jetzt spiel doch endlich!'}
+];
+const TTS_PITCH=[1.45,0.95,0.6,1.1]; // Ratte, Hund, Bär (Häuptling), Legolas
+let SAC=null;
+function sac(){try{SAC=SAC||new(window.AudioContext||window.webkitAudioContext)();if(SAC.state==='suspended')SAC.resume()}catch(e){SAC=null}return SAC}
+document.addEventListener('pointerdown',()=>{sac();if(!window.__ttsOk&&window.speechSynthesis){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}window.__ttsOk=true}},{passive:true});
+function tone(ac,t,type,f0,f1,dur,vol,fq){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.012);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  let n=o;if(fq){const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=fq;f.Q.value=3;o.connect(f);n=f}
+  n.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+0.02)}
+function noise(ac,t,dur,vol,hp){const b=ac.createBuffer(1,Math.ceil(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
+  const s=ac.createBufferSource();s.buffer=b;const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=hp;const g=ac.createGain();g.gain.value=vol;s.connect(f);f.connect(g);g.connect(ac.destination);s.start(t)}
+const FX={
+  chicken(ac,t){[0,.17,.34].forEach(d=>tone(ac,t+d,'sawtooth',640,410,.1,.35,1100));
+    tone(ac,t+.6,'sawtooth',520,470,.08,.3,1000);
+    const o=ac.createOscillator(),g=ac.createGain(),f=ac.createBiquadFilter();o.type='sawtooth';f.type='bandpass';f.frequency.value=1400;f.Q.value=2.5;
+    const t2=t+.72;o.frequency.setValueAtTime(900,t2);o.frequency.linearRampToValueAtTime(1550,t2+.09);o.frequency.exponentialRampToValueAtTime(650,t2+.42);
+    g.gain.setValueAtTime(.0001,t2);g.gain.exponentialRampToValueAtTime(.45,t2+.03);g.gain.setValueAtTime(.4,t2+.25);g.gain.exponentialRampToValueAtTime(.0001,t2+.45);
+    o.connect(f);f.connect(g);g.connect(ac.destination);o.start(t2);o.stop(t2+.5)},
+  tusch(ac,t){tone(ac,t,'sine',160,60,.14,.7);tone(ac,t+.16,'sine',140,55,.14,.7);noise(ac,t+.34,.9,.35,5500)},
+  fanfare(ac,t){[[392,0,.16],[523,.17,.16],[659,.34,.16],[784,.51,.6]].forEach(([f,d,l])=>{tone(ac,t+d,'sawtooth',f,0,l,.22,f*2.2);tone(ac,t+d,'square',f*1.003,0,l,.08,f*3)})}
+};
+function speak(txt,ch){try{if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='de-DE';
+  const v=speechSynthesis.getVoices().find(v=>/^de(-|_|$)/i.test(v.lang));if(v)u.voice=v;u.pitch=TTS_PITCH[ch]??1;u.rate=1.02;speechSynthesis.speak(u)}catch(e){}}
+function playSound(id,txt,ch){
+  if(S.sounds===false||AUTO)return;
+  const s=SOUNDS.find(x=>x.id===id);
+  if(s&&FX[id]){const ac=sac();if(ac)FX[id](ac,ac.currentTime+0.03);return}
+  const t=s&&s.tts?s.tts:txt;if(t)speak(t,ch);
+}
+function soundLabel(id,txt){const s=SOUNDS.find(x=>x.id===id);return s?s.e+' '+s.l:'🗣️ '+txt}
+function mySoundList(){return SOUNDS.concat((S.mySnd||[]).filter(Boolean).slice(0,4).map((t,i)=>({id:'tts',e:'🗣️',l:t,tts:t,k:i})))}
+let sndLast=0;
+function triggerSound(i){
+  const s=mySoundList()[i];if(!s)return;const now=Date.now();if(now-sndLast<1500)return;sndLast=now;
+  const txt=s.id==='tts'?cleanMsg(s.tts).slice(0,60):'';
+  playSound(s.id,txt,charOf(0));
+  if(isClient()){sendIntent('snd',{id:s.id,t:txt});return}
+  if(G){say(0,soundLabel(s.id,txt))}
+  if(isHostMP())mpEvent({k:'snd',p:0,id:s.id,t:txt});
+}
+function hostSound(p,d){if(!d||typeof d!=='object')return;const id=String(d.id||'');const txt=id==='tts'?cleanMsg(d.t).slice(0,60):'';
+  if(id!=='tts'&&!SOUNDS.some(x=>x.id===id))return;if(id==='tts'&&!txt)return;
+  const now=Date.now();MP.lastSnd=MP.lastSnd||{};if(now-(MP.lastSnd[p]||0)<1400)return;MP.lastSnd[p]=now;
+  playSound(id,txt,charOf(p));say(p,soundLabel(id,txt));mpEvent({k:'snd',p,id,t:txt})}
+function toggleSndBar(force){const b=$('#sndbar');const open=force!=null?force:b.classList.contains('hidden');
+  if(open){b.innerHTML=mySoundList().map((s,i)=>`<button data-i="${i}" title="${esc(s.l)}"><span>${s.e}</span><small>${esc(s.l.length>16?s.l.slice(0,15)+'…':s.l)}</small></button>`).join('');
+    b.querySelectorAll('button').forEach(x=>x.addEventListener('click',()=>triggerSound(+x.dataset.i)));}
+  b.classList.toggle('hidden',!open);$('#bSnd').classList.toggle('on',open);document.body.classList.toggle('sndopen',open);if(G)render();placeToast()}
 function cleanMsg(t){return String(t||'').replace(/[\u0000-\u001f\u007f​-‏‪-‮⁦-⁩]/g,' ').replace(/\s+/g,' ').trim().slice(0,90)}
 function sendTalk(txt){
   txt=cleanMsg(txt);if(!txt)return;closeModal();
@@ -1618,6 +1679,7 @@ function hostIntent(p,i){
   else if(t==='vb'&&G.phase==='vorbehalt'&&G.vb&&G.vb[p]==null&&validVb(p,d)){G.vb[p]=d;tryResolve()}
   else if(t==='say'){const txt=Number.isInteger(d)?MY_LINES[d]:typeof d==='string'?cleanMsg(d):'';
     const now=Date.now();if(txt&&now-(MP.lastSay[p]||0)>1200){MP.lastSay[p]=now;say(p,txt);botReply(p)}}
+  else if(t==='snd')hostSound(p,d);
   else if(t==='pend'&&G.pend&&G.pend.p===p)pendResolve(p,d);
 }
 function botReply(p){const bots=[1,2,3].filter(q=>q!==p&&!isHuman(q));if(!bots.length)return;const q=pick(bots);
@@ -1873,7 +1935,7 @@ function clientApply(sn,own){
   _ctxKey='';sortHand(G.hands[0]);
   E={ended:!!sn.en,extraTotal:sn.xt==null?undefined:sn.xt,names:R.names,soloDone:ra((sn.sd||[0,0,0,0]).map(x=>!!x)),games:(sn.E||[]).map(str=>{const a=str.split(',');return{scores:ra(a.slice(0,4).map(Number)),short:a[4],adv:a[5]!=='0'}})};
   if(MP.lastEv<0)MP.lastEv=sn.ev.reduce((x,e)=>Math.max(x,e.n),0);
-  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='lc'){if(G&&annExpiring(0)&&G.turn!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000)}else if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t)}
+  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='lc'){if(G&&annExpiring(0)&&G.turn!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000)}else if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t);else if(e.k==='snd'){const q=rot(e.p);if(q!==0)playSound(e.id,e.t,charOf(q))}}
   if(G.foxActive&&G.foxOwner===0&&MP.foxIdx!==G.idx){MP.foxIdx=G.idx;toast('🦊 Dein Fuchs ist aktiviert – dein zweiter Karo-As ist jetzt die höchste Karte.')}
   if(G.trick.length===0||G.turn!==0)MP.sentPlay=null;
   render();clientModals(false,prevIdx,prevPh);
@@ -1911,7 +1973,7 @@ const CHICK=feige=>`<svg viewBox="0 0 200 200" class="chk ${feige?'shake':'bounc
 </svg>`;
 function showChicken(feige,done){
   if(AUTO){done&&done();return}
-  closeModal();const el=document.createElement('div');el.id='chick';
+  closeModal();playSound('chicken');const el=document.createElement('div');el.id='chick';
   el.innerHTML=CHICK(feige)+`<div class="chs">${feige?'Feige Hühner!':'Chicken Win!'}</div><div class="chsub">${feige?'Zu wenig angesagt – die Punkte gehen an die Gegner.':'Mindestens 50 Augen mehr als angesagt. Da war mehr drin!'}</div>`;
   document.body.appendChild(el);let fin=false;const end=()=>{if(fin)return;fin=true;el.classList.add('out');setTimeout(()=>{el.remove();done&&done()},300)};
   el.addEventListener('click',end);setTimeout(end,3200);
@@ -2143,7 +2205,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-15 · v36';
+const APP_VERSION='2026-12-15 · v37';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
@@ -2217,7 +2279,7 @@ function showSettings(){
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
   if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label><h3>Sprachchat (optional)</h3><p style="font-size:13px;opacity:.7">Nur nötig, wenn ihr euch im Mobilfunknetz nicht hört: TURN-Server (z. B. kostenloser Metered-Zugang). Alle am Tisch sollten dasselbe eintragen.</p><label class="opt"><span>TURN-Adresse(n)</span><input type="text" id="turnUrl" placeholder="turn:…:443?transport=tcp" value="${esc(s.turnUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="turnUser" value="${esc(s.turnUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="turnPass" value="${esc(s.turnPass||'')}"></label>`;
-  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('turnBadge',s.turnBadge!==false,'Schild „Du bist dran!“','Goldenes Hinweisschild über deiner Leiste, wenn du am Zug bist – der goldene Rahmen um deine Karten bleibt immer')+cb('handFan',!!s.handFan,'Karten gefächert halten','Wie ein echtes Blatt leicht geschwungen in der Hand – sonst in einer geraden Reihe')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
+  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('sounds',s.sounds!==false,'Sounds abspielen','Sound-Knöpfe (🔊) von dir und den anderen am Tisch sowie Huhn-Gegacker bei „Chicken Win“/„Feige Hühner“')+`<label class="opt" style="display:block"><span>Eigene Sound-Sprüche (🔊-Leiste, je Zeile einer, höchstens 4 – werden vorgelesen)</span><textarea id="mySnd" rows="3" maxlength="260" style="width:100%;margin-top:6px;font-size:16px" placeholder="z. B. Das war ja wohl nix!">${esc((s.mySnd||[]).join('\n'))}</textarea></label>`+cb('turnBadge',s.turnBadge!==false,'Schild „Du bist dran!“','Goldenes Hinweisschild über deiner Leiste, wenn du am Zug bist – der goldene Rahmen um deine Karten bleibt immer')+cb('handFan',!!s.handFan,'Karten gefächert halten','Wie ein echtes Blatt leicht geschwungen in der Hand – sonst in einer geraden Reihe')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
     `<label class="opt"><span>Spielstärke der Computer</span><select id="botLevel"><option value="1" ${+s.botLevel===1?'selected':''}>Einsteiger</option><option value="2" ${+s.botLevel===2?'selected':''}>Fortgeschritten</option><option value="3" ${!s.botLevel||+s.botLevel===3?'selected':''}>Profi</option></select></label><p style="font-size:12px;opacity:.65;margin:-4px 0 8px">Einsteiger spielen aus dem Bauch und machen typische Anfängerfehler. Fortgeschrittene spielen sauber nach den gängigen Faustregeln, rechnen aber nicht voraus. Profis zählen alles mit, rechnen Spielverläufe durch und deuten euer Spiel.</p>`+
     `<label class="opt"><span>Tempo der Mitspieler</span><select id="speed"><option value="slow" ${s.speed==='slow'?'selected':''}>Gemütlich</option><option value="normal" ${s.speed==='normal'?'selected':''}>Normal</option><option value="fast" ${s.speed==='fast'?'selected':''}>Schnell</option></select></label>`;
   h+=`<div class="btns"><button data-act="reset">Standard</button>${HOME}<button data-act="x">← Zurück</button><button class="primary" data-act="save">Speichern</button></div>`;
@@ -2227,7 +2289,8 @@ function showSettings(){
     S.chars=[0,1,2,3].map(k=>g('c'+k).value.trim()||AVNAME[k]);
     S.pflichtAugen=Math.max(1,Math.min(44,parseInt(g('pflichtAugen').value)||30));
     S.gpr=Math.max(1,Math.min(12,parseInt(g('gpr').value)||4));S.rounds=Math.max(1,Math.min(20,parseInt(g('rounds').value)||5));
-    for(const k of['turnBadge','handFan','tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
+    if(g('mySnd'))S.mySnd=g('mySnd').value.split('\n').map(x=>cleanMsg(x).slice(0,60)).filter(Boolean).slice(0,4);
+    for(const k of['sounds','turnBadge','handFan','tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
     S.speed=g('speed').value;S.botLevel=+g('botLevel').value||3;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
@@ -2244,6 +2307,7 @@ $('#hand').addEventListener('click',e=>{const c=e.target.closest('.card');if(c){
 $('#bAnn').addEventListener('click',onAnn);
 $('#bLast').addEventListener('click',()=>showLast(false));
 $('#bTalk').addEventListener('click',showTalk);
+$('#bSnd').addEventListener('click',()=>toggleSndBar());
 $('#bVoice').addEventListener('click',()=>{if(!VC.on)showVoice();else vcToggleMute()});
 $('#bCam').addEventListener('click',vcCam);
 $('#bMenu').addEventListener('click',showMenu);
