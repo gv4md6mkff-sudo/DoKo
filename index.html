@@ -73,11 +73,11 @@ button.ann.armed{background:#c8102e;border-color:#ff5a6e}
 #trick .p3{right:0;top:50%;transform:translateY(-50%) rotate(7deg)}
 #trick .card.win{box-shadow:0 0 0 3px var(--gold),0 6px 16px rgba(0,0,0,.45)}
 #msg{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:13px;opacity:.9;pointer-events:none}
-body.myturn #msg{opacity:1;left:50%;right:auto;transform:translateX(-50%);white-space:nowrap;background:var(--gold);color:#1a1405;font-weight:750;font-size:15px;padding:5px 16px;border-radius:20px;box-shadow:0 0 18px rgba(224,178,60,.7);animation:turnp 1.3s ease-in-out infinite}
+body.turnmsg #msg{opacity:1;left:50%;right:auto;transform:translateX(-50%);white-space:nowrap;background:var(--gold);color:#1a1405;font-weight:750;font-size:15px;padding:5px 16px;border-radius:20px;box-shadow:0 0 18px rgba(224,178,60,.7);animation:turnp 1.3s ease-in-out infinite}
 body.myturn #hand::before{content:"";position:absolute;left:-4px;right:-4px;top:24px;bottom:-2px;border-radius:14px;pointer-events:none;box-shadow:0 0 0 2px var(--gold),0 0 20px rgba(224,178,60,.65);animation:turnp 1.3s ease-in-out infinite}
 body.myturn #me .av{border-color:var(--gold);box-shadow:0 0 0 3px rgba(224,178,60,.6)}
 @keyframes turnp{0%,100%{opacity:1}50%{opacity:.55}}
-@media (prefers-reduced-motion:reduce){body.myturn #msg,body.myturn #hand::before{animation:none}}
+@media (prefers-reduced-motion:reduce){body.turnmsg #msg,body.myturn #hand::before{animation:none}}
 #bar{display:flex;align-items:center;gap:8px;row-gap:4px;padding:4px 10px;position:relative;z-index:5;flex-wrap:wrap;justify-content:flex-end}
 #bar .me{flex:1 1 210px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;font-size:13px;min-width:0;overflow:hidden}
 #bar .me .nm{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -94,6 +94,7 @@ body.myturn #me .av{border-color:var(--gold);box-shadow:0 0 0 3px rgba(224,178,6
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;
   padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 #modal.hidden{display:none}
+#bAnn.lastcall{animation:lastc .8s ease-in-out infinite;box-shadow:0 0 0 3px var(--gold),0 0 16px rgba(224,178,60,.8)}@keyframes lastc{50%{transform:scale(1.08)}}
 #kiss{position:fixed;inset:0;z-index:80;background:radial-gradient(ellipse at 50% 38%,#5a1420 0%,#2a0a10 55%,#0d0406 100%);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom));overflow:hidden;color:#fff}
 #kiss .kt{text-align:center;z-index:2}#kiss .k1{font-size:22px;font-weight:800;color:var(--gold);text-shadow:0 2px 10px rgba(0,0,0,.6)}#kiss .k2{opacity:.8;font-size:14px;margin-top:2px}
 #kiss .kst{position:relative;width:360px;height:400px;flex:none;transform-origin:50% 50%}
@@ -456,7 +457,8 @@ function newGame(){
   if(idx===0)E.names=R.names.slice();
   if(!E.soloDone)E.soloDone=[false,false,false,false];
   const dealer=regCount()%4;
-  const deck=shuffle(makeDeck(R));const n=deck.length/4;
+  let deck;if(window.__dealSeed!=null){let t=window.__dealSeed>>>0;const pr=()=>{t+=0x6D2B79F5;let x=Math.imul(t^t>>>15,1|t);x^=x+Math.imul(x^x>>>7,61|x);return((x^x>>>14)>>>0)/4294967296};
+    deck=makeDeck(R);for(let i=deck.length-1;i>0;i--){const j=Math.floor(pr()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}}else deck=shuffle(makeDeck(R));const n=deck.length/4;
   G={vb:[null,null,null,null],idx,dealer,R,hands:[0,1,2,3].map(i=>deck.slice(i*n,(i+1)*n)),nT:n,mode:{kind:'normal'},party:[null,null,null,null],
     trick:[],tricks:[],turn:(dealer+1)%4,ann:{Re:0,Kontra:0},annBy:[0,0,0,0],revealed:[false,false,false,false],
     played:[0,0,0,0],firstFoxId:null,foxActive:false,foxChecked:false,phase:'vorbehalt',hz:null,result:null};
@@ -603,6 +605,9 @@ function nextAnn(p){
   return 0;
 }
 const annLabel=(pt,l)=>l===1?pt:ANN[l];
+// Läuft die aktuelle Ansage-Möglichkeit von p mit der nächsten ausgespielten Karte ab? (z. B. Re/Kontra vor der 5. Karte)
+function annExpiring(p){if(!G||G.phase!=='play'||G.trick.length)return false;const L=nextAnn(p);if(!L)return false;
+  const off=G.hz?G.hz.clar:(G.mode.sau?G.mode.sauTrick:0);return G.tricks.length-off>=L}
 function announce(p,l){
   const pt=G.party[p];if(l<=G.ann[pt])return;
   G.ann[pt]=l;G.annBy[p]=Math.max(G.annBy[p],l);G.revealed[p]=true;
@@ -621,7 +626,7 @@ function onAnn(){
 /* ================= KI ================= */
 function botVorbehalt(p){
   const h=G.hands[p];
-  let s=null;try{s=mcSolo(p,G.forced===p)}catch(e){console.error(e);s=evalSolo(h)}
+  let s=null;try{s=(botLevel(p)===1&&G.forced!==p)?evalSolo(h):mcSolo(p,G.forced===p)}catch(e){console.error(e);s=evalSolo(h)}
   if(G.forced===p)return'solo:'+(s||'K');
   if(s)return'solo:'+s;
   if(G.R.armut&&normTrumps(h)<=3)return'armut';
@@ -654,16 +659,6 @@ function strength(p){
   const aces=h.filter(c=>!isTrump(c)&&c.r==='A').length;
   return t+hi+aces*.6;
 }
-function botAnnounce(p){
-  const nx=nextAnn(p);if(!nx)return;
-  const s=strength(p);const pt=G.party[p];
-  const solo=isSoloScored()&&G.party[p]==='Re';
-  if(nx===1&&G.played[p]===0){if(s>=(solo?11.5:10.5))announce(p,1)}
-  else if(nx===2&&G.ann[pt]===1){
-    const tk=G.tricks.filter(t=>G.party[t.winner]===pt);const ey=tk.reduce((a,t)=>a+eyesOf(t.plays),0);
-    if(s>=13.5||(G.tricks.length>=1&&ey>=55&&s>=10))announce(p,2);
-  }
-}
 function knownParties(v){
   if(G.mode.kind==='ramsch'||G.mode.kind==='sau'||G.mode.kind==='armut')return G.party.slice();
   const k=[null,null,null,null];k[v]=G.party[v];
@@ -681,8 +676,15 @@ function botTurn(p){
   if(!G||G.phase!=='play'||G.turn!==p||G.trick.length===4||isHuman(p))return;
   const t0=performance.now(),want=thinkTime(p),g=G,tl=G.trick.length,tn=G.tricks.length;
   MC_BUDGET=Math.min(1100,Math.max(420,want-80));
-  let d;try{d=mcDecide(p)}catch(e){console.error(e);d={card:botChoose(p),ann:0}}
-  const wait=Math.max(0,want-(performance.now()-t0)-40);
+  // Einsteiger kennen die feineren Konventionen (Kontra schmiert, keine Dame an 2 …) noch nicht
+  RV=window.__RV?window.__RV[p]:(botLevel(p)===1?1:2);
+  let d;try{const lv=botLevel(p);d=lv===1?{card:noviceChoose(p),ann:noviceAnn(p)}:lv===2?advDecide(p):mcDecide(p)}catch(e){console.error(e);d={card:botChoose(p),ann:0}}
+  let wait=Math.max(0,want-(performance.now()-t0)-40);
+  // Kurze Pause vor dem Ausspielen, wenn ein Mensch gerade seine letzte Chance für eine Ansage hat
+  if(!AUTO&&tl===0&&(TEMPO[G.R.speed]??1)&&[0,1,2,3].some(q=>q!==p&&isHuman(q)&&annExpiring(q))){
+    wait+=4200;if(annExpiring(0)&&p!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000);
+    if(isHostMP())mpEvent({k:'lc'});
+  }
   timer=setTimeout(()=>{
     if(G!==g||G.phase!=='play'||G.turn!==p||G.trick.length!==tl||G.tricks.length!==tn||isHuman(p))return;
     if(d.ann)announce(p,d.ann);
@@ -690,9 +692,59 @@ function botTurn(p){
   },wait);
 }
 const byPow=(a,b)=>power(a)-power(b);
-function schmier(L){let b=L[0],bs=-1e9;for(const c of L){const s=EYES[c.r]*(isFox(c)?1.6:1)-(isTrump(c)&&rel(c)>=0.45?40:0)-(isSuperFox(c)?99:0);if(s>bs){bs=s;b=c}}return b}
+// Regelwerk der Faustregeln (2 = überarbeitet nach Doko-Faustregeln/Fehlerlisten, 1 = alt; nur für Vergleichstests)
+let RV=2;
+// Wie viele Karten einer Fehlfarbe sind noch bei den anderen (nicht gespielt, nicht in meiner Hand)?
+function fehlOutside(p,s){const seen=seenIds();G.hands[p].forEach(c=>seen.add(c.id));return makeDeck(G.R).filter(c=>c.s===s&&!isTrump(c)&&!seen.has(c.id)).length}
+function schmier(L){let b=L[0],bs=-1e9;for(const c of L){const s=EYES[c.r]*(isFox(c)?1.6:1)-(isTrump(c)&&rel(c)>=0.45?40:0)-(isSuperFox(c)?99:0)-(RV>=2&&!isTrump(c)&&c.r==='A'?6.5:0);if(s>bs){bs=s;b=c}}return b}
 function dump(L){let b=L[0],bs=1e9;for(const c of L){const s=EYES[c.r]+(isTrump(c)?2+rel(c)*12:0)+(isFox(c)?12:0)+(isSuperFox(c)?50:0);if(s<bs){bs=s;b=c}}return b}
 function cheapWin(W){let b=W[0],bs=1e9;for(const c of W){const s=(isTrump(c)?10+rel(c)*30:FEHL[c.r])-EYES[c.r]*.35;if(s<bs){bs=s;b=c}}return b}
+// ---------- Spielstärke der Computer (3 Stufen) ----------
+// 3 Profi: volle Monte-Carlo-Analyse mit Spielverlauf-Deutung (Vereins-/Turnierniveau)
+// 2 Fortgeschritten: sauberes Spiel nach Faustregeln ohne Vorausrechnen; Ansagen per unscharfer Augenschätzung
+// 1 Einsteiger: Faustregeln aus dem Bauch, typische Anfängerfehler (Dame an Position 2,
+//   Fuchsangst, nicht mitzählen, falsches Schmieren, Ansagen nach Kneipenregeln)
+function botLevel(p){const w=window.__LV;if(w&&w[p])return w[p];const v=+((G&&G.R&&G.R.botLevel)||S.botLevel||3);return v>=1&&v<=3?v:3}
+function gauss(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const isFoxCard=c=>c.s==='D'&&c.r==='A'&&isTrump(c)&&(G.mode.kind==='normal'||G.mode.kind==='hochzeit'||G.mode.kind==='armut'||(G.mode.kind==='solo'&&G.mode.solo==='K'));
+function noviceChoose(p){
+  const hand=G.hands[p],L=legal(hand,G.trick);if(L.length===1)return L[0];
+  const base=botChoose(p),tr=L.filter(isTrump);
+  // Unaufmerksamkeit: irgendeine erlaubte Karte
+  if(Math.random()<0.09)return L[rnd(L.length)];
+  // Zu hoch einsteigen: Dame an zweiter Position, wenn Trumpf angespielt wurde
+  if(G.trick.length===1&&isTrump(G.trick[0].c)&&Math.random()<0.35){const q=tr.filter(x=>x.r==='D'&&isTrump(x));if(q.length)return q[rnd(q.length)]}
+  // Fuchsangst: Karo-Ass lieber behalten und einen anderen Trumpf geben
+  if(isFoxCard(base)&&Math.random()<0.6){const alt=tr.filter(x=>!isFoxCard(x)).sort((a,b)=>rel(a)-rel(b));if(alt.length)return alt[0]}
+  // Nicht mitgezählt: Fehl-Ass einer Farbe ausspielen, die schon einmal gelaufen ist
+  if(!G.trick.length&&Math.random()<0.4){const run=new Set(G.tricks.map(t=>effSuit(t.plays[0].c)));const a=L.filter(x=>!isTrump(x)&&x.r==='A'&&run.has(effSuit(x)));if(a.length)return a[0]}
+  // Schmieren ohne Partnergefühl: volle Fehlkarte auf einen fremden Stich
+  if(G.trick.length&&Math.random()<0.18){const fe=L.filter(x=>!isTrump(x)).sort((a,b)=>EYES[b.r]-EYES[a.r]);if(fe.length&&EYES[fe[0].r]>=10)return fe[0]}
+  return base;
+}
+// Fortgeschritten: spielt sauber nach den gängigen Faustregeln (Asse zuerst, Partner schmieren, Fuchs retten …),
+// rechnet aber nicht voraus; Ansagen entscheidet er mit (unscharfer) Augenschätzung
+function advDecide(p){
+  // In den letzten drei Stichen zählt auch ein guter Hobbyspieler genau nach
+  if(G.hands[p].length<=3)return mcDecide(p,true);
+  const card=botChoose(p);let ann=0;
+  if(nextAnn(p)){const d=mcDecide(p);ann=d.ann}
+  return{card,ann};
+}
+function noviceAnn(p){
+  const nx=nextAnn(p);if(!nx)return 0;const h=G.hands[p];
+  const tr=h.filter(isTrump).length,dul=h.filter(c=>c.s==='H'&&c.r==='T'&&isTrump(c)).length;
+  const aces=h.filter(c=>!isTrump(c)&&c.r==='A').length,alte=G.mode.kind==='normal'?countCD(h):0;
+  if(nx===1){
+    if(G.played[p]>1)return 0;
+    const s=tr+dul*1.2+aces*0.6+alte*0.5;
+    if(s>=9+Math.random()*1.5)return 1;
+    if(dul&&tr>=6&&Math.random()<0.35)return 1; // Kneipenregel: „Dulle heißt Ansage"
+    return 0;
+  }
+  if(nx===2&&G.ann[G.party[p]]>=1&&tr>=8&&Math.random()<0.4)return 2;
+  return 0;
+}
 function botChoose(p){
   const hand=G.hands[p];const L=legal(hand,G.trick);if(L.length===1)return L[0];
   if(G.mode.kind==='ramsch')return ramschChoose(p,L);
@@ -705,10 +757,28 @@ function botChoose(p){
   const after=[];for(let i=pos+1;i<4;i++)after.push((p+i-pos)%4);
   const foesAfter=after.some(q=>!friend(q));
   const wins=L.filter(c=>trickWinner([...G.trick,{p,c}],isLast)===pos).sort(byPow);
+  const ledC=G.trick[0].c,ledSuit=effSuit(ledC),firstRun=!G.tricks.some(t=>effSuit(t.plays[0].c)===ledSuit);
   if(friend(wp)&&wp!==p){
     const strong=!foesAfter||(isTrump(wc)&&rel(wc)>=0.8)||(isTrump(wc)&&rel(wc)>=0.6&&after.length===1);
     if(strong)return schmier(L);
+    if(RV>=2&&!isTrump(wc)){
+      // Partner nicht abstechen: erster Lauf eines Fehl-Asses steht meist – dann schmieren statt stechen
+      if(firstRun&&wc.r==='A'){const nt=L.filter(c=>!isTrump(c));if(nt.length)return schmier(nt);return dump(L)}
+      // zweiter Lauf: höchstens mit kleinem Trumpf absichern, nie mit einer Dame
+      if(wins.length&&ey>=15){const s=wins.filter(c=>isTrump(c)&&rel(c)<0.7);if(s.length)return s[0]}
+      return dump(L);
+    }
     if(wins.length&&ey>=10){const s=wins.filter(c=>rel(c)>=0.75);if(s.length)return s[0]}
+    return dump(L);
+  }
+  if(RV>=2&&G.mode.kind==='normal'&&kp[wp]==null&&!isTrump(ledC)&&ledC.r==='A'&&firstRun&&L.every(c=>!isTrump(c)&&c.s===ledC.s)){
+    // Unbekannter spielt ein Fehl-Ass im ersten Lauf: „Kontra schmiert, Re ist geizig“
+    if(my==='Kontra'){const hi=L.slice().sort((a,b)=>EYES[b.r]-EYES[a.r]);if(hi[0].r!=='A')return hi[0]}
+    return dump(L);
+  }
+  if(RV>=2&&pos===1&&isTrump(ledC)&&foesAfter){
+    // An zweiter Position keine Dame einsetzen: nur mit dem höchsten Trumpf (Fuchs fangen / volle Stiche), sonst klein bleiben
+    if(wins.length&&(ey>=10||G.trick.some(x=>isFox(x.c))&&!friend(G.trick[0].p))){const top=wins.filter(c=>rel(c)>=0.92||isSuperFox(c));if(top.length)return top[0]}
     return dump(L);
   }
   if(wins.length){
@@ -736,7 +806,8 @@ function botLead(p,L){
     if(!deck.some(c=>!seen.has(c.id)&&isTrump(c)&&power(c)>fp))return foxes[0];
   }
   if(soloist&&trumps.length>=Math.ceil(L.length/2))return trumps[trumps.length-1];
-  const aces=fehl.filter(c=>c.r==='A'&&!led.has(c.s)).sort((a,b)=>cnt(a.s)-cnt(b.s));
+  const fleischOpp=G.mode.kind==='solo'&&G.mode.solo==='F'&&!soloist;
+  const aces=fehl.filter(c=>c.r==='A'&&!led.has(c.s)&&(RV<2||((fehlOutside(p,c.s)>=3||G.mode.kind==='solo')&&(!fleischOpp||fehl.some(x=>x.s===c.s&&x.r==='T'))))).sort((a,b)=>cnt(a.s)-cnt(b.s));
   if(aces.length)return aces[0];
   if(soloist&&trumps.length)return trumps[trumps.length-1];
   if(trumps.length>=Math.max(3,L.length/2)){
@@ -744,7 +815,8 @@ function botLead(p,L){
     if(mid.length)return mid[mid.length-1];
   }
   if(fehl.length){const f=fehl.filter(c=>c.r!=='T'&&c.r!=='A');const pool=f.length?f:fehl;
-    pool.sort((a,b)=>cnt(a.s)-cnt(b.s)||FEHL[a.r]-FEHL[b.r]);return pool[0]}
+    // keine schon gelaufene Fehlfarbe nachspielen (dort wird meist gestochen)
+    pool.sort((a,b)=>(RV>=2?(led.has(a.s)-led.has(b.s)):0)||cnt(a.s)-cnt(b.s)||FEHL[a.r]-FEHL[b.r]);return pool[0]}
   return dump(L);
 }
 
@@ -756,7 +828,7 @@ function botLead(p,L){
    gewählt wird der Zug mit dem besten Erwartungswert in Spielpunkten. */
 let SIM=false,NOFEIGE=false;
 let MC_BUDGET=0;
-const MC_MS=()=>AUTO?6:Math.max(420,MC_BUDGET||0);
+const MC_MS=()=>window.__MCMS||(AUTO?6:Math.max(420,MC_BUDGET||0));
 function seenIds(){const s=new Set();G.tricks.forEach(t=>t.plays.forEach(x=>s.add(x.c.id)));G.trick.forEach(x=>s.add(x.c.id));return s}
 function worldInfo(p){
   const seen=seenIds();G.hands[p].forEach(c=>seen.add(c.id));
@@ -834,8 +906,10 @@ function histWeight(w,p){
   if(!hist.length||REAL.mode.sau||REAL.mode.kind==='sau'||REAL.mode.kind==='ramsch'||REAL.mode.kind==='armut')return prior;
   const hands=w.map(h=>h.slice());hist.forEach(x=>hands[x.p].push(x.c));
   const hzm=REAL.mode.kind==='hochzeit';
-  const mode=hzm?{kind:'hochzeit',player:REAL.mode.player}:REAL.mode;
-  const party=[0,1,2,3].map(q=>REAL.mode.kind==='normal'?(countCD(hands[q])?'Re':'Kontra'):hzm?(q===REAL.mode.player?'Re':'Kontra'):REAL.party[q]);
+  // Eine stille Hochzeit erkennen die anderen nicht – für sie ist es ein Normalspiel
+  const stl=REAL.mode.kind==='solo'&&REAL.mode.stille&&p!==REAL.mode.player;
+  const mode=hzm?{kind:'hochzeit',player:REAL.mode.player}:stl?{kind:'normal'}:REAL.mode;
+  const party=[0,1,2,3].map(q=>(REAL.mode.kind==='normal'||stl)?(countCD(hands[q])?'Re':'Kontra'):hzm?(q===REAL.mode.player?'Re':'Kontra'):REAL.party[q]);
   let wt=prior;
   try{
     G={idx:REAL.idx,dealer:REAL.dealer,R:REAL.R,hands,nT:REAL.nT,mode,party,trick:[],tricks:[],turn:hist[0].p,
@@ -863,19 +937,19 @@ function utilFor(p,annAlt){
   if(annAlt){const o=G.ann[pt];G.ann[pt]=annAlt;const r=computeResult(true);G.ann[pt]=o;return r.scores[p]+0.012*r.eyes[pt]}
   const r=computeResult(true);return r.scores[p]+0.012*r.eyes[pt];
 }
-function mcDecide(p){
+function mcDecide(p,exact){
   const REAL=G;const hand=G.hands[p];
   const L0=legal(hand,G.trick);const seenK=new Set();const L=L0.filter(c=>{const k=key(c);if(seenK.has(k))return false;seenK.add(k);return true});
   const nx=nextAnn(p);
   if(L.length===1&&!nx)return{card:L[0],ann:0};
   const I=worldInfo(p);
   const sum=L.map(()=>0),sumA=L.map(()=>0);let n=0,fails=0,wsum=0;
-  const t0=performance.now();const budget=MC_MS();
+  const lv=exact?3:botLevel(p);const t0=performance.now();const budget=MC_MS()*(lv===2?0.35:1),cap=lv===2?40:300;
   SIM=true;try{
-    while(n<300&&(n<6||performance.now()-t0<budget)){
+    while(n<cap&&(n<6||performance.now()-t0<budget)){
       G=REAL;let w=sampleWorld(p,I,fails>30);
       if(!w){fails++;if(fails>60)break;continue}
-      const wt=histWeight(w,p);wsum+=wt;
+      const wt=lv===2?1:histWeight(w,p);wsum+=wt;
       for(let i=0;i<L.length;i++){
         G=REAL;G=simState(w.map(h=>h.slice()),p);
         corePlay(p,G.hands[p].find(c=>c.id===L[i].id));rollout();
@@ -885,6 +959,7 @@ function mcDecide(p){
     }
   }finally{G=REAL;SIM=false}
   if(!n)return{card:botChoose(p),ann:0};
+  if(lv===2&&wsum>0){const tau=0.9*wsum;for(let i=0;i<L.length;i++){const e=gauss()*tau;sum[i]+=e;sumA[i]+=e+gauss()*tau*0.5}}
   let bi=0;for(let i=1;i<L.length;i++)if(sum[i]>sum[bi])bi=i;
   let card=L[bi],ann=0;
   if(nx){let ai=0;for(let i=1;i<L.length;i++)if(sumA[i]>sumA[ai])ai=i;
@@ -904,7 +979,7 @@ function mcSolo(p,forced){
   if(!cands.length)return null;
   const both=countCD(h)===2;
   const unseen=makeDeck(R).filter(c=>!h.some(x=>x.id===c.id));
-  const N=AUTO?4:(forced?16:36);
+  const N=AUTO&&!window.__MCMS?4:(forced?16:(botLevel(p)===2?20:36));
   const run=(mode,hands)=>{
     const party=[0,1,2,3].map(q=>mode.kind==='normal'?(countCD(hands[q])?'Re':'Kontra'):(q===mode.player?'Re':'Kontra'));
     G={idx:REAL.idx,dealer:REAL.dealer,R,hands,nT:REAL.nT,mode,party,trick:[],tricks:[],
@@ -1109,7 +1184,7 @@ function endGame(){
   E.games.push({dealer:G.dealer,label:(zr?'Zusatzrunde: ':tb?'Stechen: ':'')+modeLabel(),short:(zr?'Z':tb?'St':'')+shortLabel(),scores,W,adv:!zr&&!tb});
   E.nextSau=!!(G.R.sau&&scores.every(v=>v===0));
   save();render();
-  if(AUTO){window.__games=(window.__games||0)+1;setTimeout(nextGame,1);return}
+  if(AUTO){window.__games=(window.__games||0)+1;if(!window.__noNext)setTimeout(nextGame,1);return}
   setTimeout(showResult,delay(1));
 }
 function shortLabel(){const m=G.mode;if(m.kind==='normal')return'N';if(m.kind==='ramsch')return'R';if(m.kind==='armut')return'A';if(m.sau)return'SS';if(m.kind==='hochzeit')return m.alone?'H(a)':'H';if(m.stille)return'SH';return{D:'DS',B:'BS',I:'KI',G:'GI',F:'FL',C:'♣S',S:'♠S',H:'♥S',K:'♦S'}[m.solo]}
@@ -1177,7 +1252,7 @@ function render(){
   const myT=G.phase==='play'&&G.turn===0&&G.trick.length<4&&!G.pend;
   $('#bar').className=myT?'turn':'';
   if(myT&&S.vibrate!==false&&!document.body.classList.contains('myturn')){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
-  document.body.classList.toggle('myturn',myT);
+  document.body.classList.toggle('myturn',myT);document.body.classList.toggle('turnmsg',myT&&S.turnBadge!==false);
   vcBtn();placeToast();
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
   vcAttach();
@@ -1188,7 +1263,7 @@ function render(){
     if(G.trick.length===4)msg=nm(G.trick[trickWinner(G.trick,G.tricks.length===G.nT-1)].p)+' bekommt den Stich';
     else if(G.turn===0)msg=G.trick.length?'Du bist dran':'Du spielst aus';
   }
-  $('#msg').textContent=myT?(G.trick.length?'👉 Du bist dran!':'👉 Du spielst aus!'):msg;
+  $('#msg').textContent=myT&&S.turnBadge!==false?(G.trick.length?'👉 Du bist dran!':'👉 Du spielst aus!'):msg;
   // Hand
   const myturn=G.phase==='play'&&G.turn===0&&G.trick.length<4;
   const hand=$('#hand');hand.className=myturn?'myturn':'';
@@ -1197,7 +1272,7 @@ function render(){
   // Ansage-Knopf
   const b=$('#bAnn');const nx=G.phase==='play'?nextAnn(0):0;
   if(nx){const pt=G.party[0];b.style.display='';b.disabled=false;
-    b.className='ann'+(pt==='Kontra'?' ko':'')+(armed?' armed':'');
+    b.className='ann'+(pt==='Kontra'?' ko':'')+(armed?' armed':'')+(G.turn!==0&&annExpiring(0)?' lastcall':'');
     b.textContent=armed?'✓ '+annLabel(pt,nx)+'?':annLabel(pt,nx);}
   else{b.style.display='none';armed=false}
   $('#bLast').disabled=!G.tricks.length;
@@ -1238,11 +1313,12 @@ function renderTrick(){
 function layoutHand(){
   const el=$('#hand');const cards=[...el.children];const n=cards.length;if(!n)return;
   const W=el.clientWidth,cw=cards[0].offsetWidth;
-  const pad=4;let st=n>1?(W-2*pad-cw)/(n-1):0;st=Math.min(st,cw*1.0);
+  const ch=cards[0].offsetHeight,fanA=S.handFan&&n>1?Math.min(3,20/(n-1))*(n-1)/2:0;
+  const pad=fanA?Math.round(1.4*ch*Math.sin(fanA*Math.PI/180)-cw*.5*(1-Math.cos(fanA*Math.PI/180)))+4:4;let st=n>1?(W-2*pad-cw)/(n-1):0;st=Math.min(st,cw*1.0);
   const off=(W-(cw+st*(n-1)))/2;
-  const mid=(n-1)/2,spread=0;
+  const mid=(n-1)/2,fan=!!S.handFan&&n>1,spread=fan?Math.min(3,20/(n-1)):0,drop=fan?Math.min(9,cw*.12):0;
   cards.forEach((c,i)=>{const d=i-mid;c.style.left=(off+i*st)+'px';c.style.zIndex=i;
-    c.style.setProperty('--r',(d*spread).toFixed(2)+'deg');c.style.setProperty('--y',0+'px')});
+    c.style.setProperty('--r',(d*spread).toFixed(2)+'deg');c.style.setProperty('--y',(mid?Math.pow(d/mid,2)*drop-drop:0).toFixed(1)+'px')});
 }
 let toastQ=0;
 function toast(t,pub,dur){
@@ -1563,7 +1639,7 @@ async function seal(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12))
   return b64(iv)+'.'+b64(ct)}
 async function unseal(key,str){const[a,b]=String(str).split('.');const pt=await SUB.decrypt({name:'AES-GCM',iv:unb64(a)},key,unb64(b));return JSON.parse(new TextDecoder().decode(pt))}
 let pubT=null;function publishSoon(){clearTimeout(pubT);pubT=setTimeout(publish,25)}
-const RKEYS=['tieRamsch','openEnd','feigheit','pflichtsolo','armut','ramsch','sau','names','avatars','gpr','rounds','neunen','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','solos','soloistLeads','sonder','pflicht','pflichtAugen','banter'];
+const RKEYS=['botLevel','tieRamsch','openEnd','feigheit','pflichtsolo','armut','ramsch','sau','names','avatars','gpr','rounds','neunen','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','solos','soloistLeads','sonder','pflicht','pflichtAugen','banter'];
 function encG(){const g=G,cc=c=>CH[c.id];
   const done=g.phase==='done',open=p=>done||g.revealed[p];
   const secondFoxOut=g.foxActive&&[...g.tricks.flatMap(t=>t.plays),...g.trick].some(x=>x.c.s==='D'&&x.c.r==='A'&&x.c.id!==g.firstFoxId);
@@ -1797,7 +1873,7 @@ function clientApply(sn,own){
   _ctxKey='';sortHand(G.hands[0]);
   E={ended:!!sn.en,extraTotal:sn.xt==null?undefined:sn.xt,names:R.names,soloDone:ra((sn.sd||[0,0,0,0]).map(x=>!!x)),games:(sn.E||[]).map(str=>{const a=str.split(',');return{scores:ra(a.slice(0,4).map(Number)),short:a[4],adv:a[5]!=='0'}})};
   if(MP.lastEv<0)MP.lastEv=sn.ev.reduce((x,e)=>Math.max(x,e.n),0);
-  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t)}
+  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='lc'){if(G&&annExpiring(0)&&G.turn!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000)}else if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t)}
   if(G.foxActive&&G.foxOwner===0&&MP.foxIdx!==G.idx){MP.foxIdx=G.idx;toast('🦊 Dein Fuchs ist aktiviert – dein zweiter Karo-As ist jetzt die höchste Karte.')}
   if(G.trick.length===0||G.turn!==0)MP.sentPlay=null;
   render();clientModals(false,prevIdx,prevPh);
@@ -2067,7 +2143,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-15 · v30';
+const APP_VERSION='2026-12-15 · v36';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
@@ -2141,7 +2217,8 @@ function showSettings(){
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
   if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label><h3>Sprachchat (optional)</h3><p style="font-size:13px;opacity:.7">Nur nötig, wenn ihr euch im Mobilfunknetz nicht hört: TURN-Server (z. B. kostenloser Metered-Zugang). Alle am Tisch sollten dasselbe eintragen.</p><label class="opt"><span>TURN-Adresse(n)</span><input type="text" id="turnUrl" placeholder="turn:…:443?transport=tcp" value="${esc(s.turnUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="turnUser" value="${esc(s.turnUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="turnPass" value="${esc(s.turnPass||'')}"></label>`;
-  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
+  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('turnBadge',s.turnBadge!==false,'Schild „Du bist dran!“','Goldenes Hinweisschild über deiner Leiste, wenn du am Zug bist – der goldene Rahmen um deine Karten bleibt immer')+cb('handFan',!!s.handFan,'Karten gefächert halten','Wie ein echtes Blatt leicht geschwungen in der Hand – sonst in einer geraden Reihe')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
+    `<label class="opt"><span>Spielstärke der Computer</span><select id="botLevel"><option value="1" ${+s.botLevel===1?'selected':''}>Einsteiger</option><option value="2" ${+s.botLevel===2?'selected':''}>Fortgeschritten</option><option value="3" ${!s.botLevel||+s.botLevel===3?'selected':''}>Profi</option></select></label><p style="font-size:12px;opacity:.65;margin:-4px 0 8px">Einsteiger spielen aus dem Bauch und machen typische Anfängerfehler. Fortgeschrittene spielen sauber nach den gängigen Faustregeln, rechnen aber nicht voraus. Profis zählen alles mit, rechnen Spielverläufe durch und deuten euer Spiel.</p>`+
     `<label class="opt"><span>Tempo der Mitspieler</span><select id="speed"><option value="slow" ${s.speed==='slow'?'selected':''}>Gemütlich</option><option value="normal" ${s.speed==='normal'?'selected':''}>Normal</option><option value="fast" ${s.speed==='fast'?'selected':''}>Schnell</option></select></label>`;
   h+=`<div class="btns"><button data-act="reset">Standard</button>${HOME}<button data-act="x">← Zurück</button><button class="primary" data-act="save">Speichern</button></div>`;
   openModal(h);
@@ -2150,14 +2227,14 @@ function showSettings(){
     S.chars=[0,1,2,3].map(k=>g('c'+k).value.trim()||AVNAME[k]);
     S.pflichtAugen=Math.max(1,Math.min(44,parseInt(g('pflichtAugen').value)||30));
     S.gpr=Math.max(1,Math.min(12,parseInt(g('gpr').value)||4));S.rounds=Math.max(1,Math.min(20,parseInt(g('rounds').value)||5));
-    for(const k of['tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
+    for(const k of['turnBadge','handFan','tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
-    S.speed=g('speed').value;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
+    S.speed=g('speed').value;S.botLevel=+g('botLevel').value||3;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
     for(const k of Object.keys(SOLOS))S.solos[k]=g('solo_'+k).checked;
     for(const k of Object.keys(S.sonder))S.sonder[k]=g('sp_'+k).checked;
     if(G&&!E.games.length&&G.phase==='vorbehalt'){G.R.avatars=S.avatars.slice()}
-    if(G){G.R.names=G.R.avatars.map(k=>S.chars[k]);E.names=G.R.avatars.map(k=>S.chars[k]);G.R.speed=S.speed;G.R.banter=S.banter;G.R.showTrump=S.showTrump;G.R.openEnd=S.openEnd;G.R.tieRamsch=S.tieRamsch;G.R.confirmTap=S.confirmTap}
+    if(G){G.R.names=G.R.avatars.map(k=>S.chars[k]);E.names=G.R.avatars.map(k=>S.chars[k]);G.R.speed=S.speed;G.R.banter=S.banter;G.R.showTrump=S.showTrump;G.R.openEnd=S.openEnd;G.R.botLevel=S.botLevel;G.R.tieRamsch=S.tieRamsch;G.R.confirmTap=S.confirmTap}
     save();render();toast('Gespeichert – Regeln gelten ab dem nächsten Spiel.');resume();
   }});
 }
