@@ -687,8 +687,8 @@ function botTurn(p){
   let wait=Math.max(0,want-(performance.now()-t0)-40);
   // Kurze Pause vor dem Ausspielen, wenn ein Mensch gerade seine letzte Chance für eine Ansage hat
   if(!AUTO&&tl===0&&(TEMPO[G.R.speed]??1)&&[0,1,2,3].some(q=>q!==p&&isHuman(q)&&annExpiring(q))){
-    wait+=4200;if(annExpiring(0)&&p!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000);
-    if(isHostMP())mpEvent({k:'lc'});
+    const lw=S.lastWait!=null?+S.lastWait:4200;wait+=lw;if(lw&&S.lastHint!==false&&annExpiring(0)&&p!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,Math.max(1500,lw-200));
+    if(lw&&isHostMP())mpEvent({k:'lc',ms:lw});
   }
   timer=setTimeout(()=>{
     if(G!==g||G.phase!=='play'||G.turn!==p||G.trick.length!==tl||G.tricks.length!==tn||isHuman(p))return;
@@ -1258,6 +1258,7 @@ function render(){
   $('#bar').className=myT?'turn':'';
   if(myT&&S.vibrate!==false&&!document.body.classList.contains('myturn')){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
   document.body.classList.toggle('myturn',myT);document.body.classList.toggle('turnmsg',myT&&S.turnBadge!==false);
+  {const on=!!MP&&S.sndBtn!==false;$('#bSnd').style.display=on?'':'none';if(!on&&!$('#sndbar').classList.contains('hidden'))toggleSndBar(false)}
   vcBtn();placeToast();{const sb=$('#sndbar');if(sb){if(isLand()){const hr=$('#hand').getBoundingClientRect();sb.style.bottom=(innerHeight-hr.top-26)+'px';sb.style.left=hr.left+'px'}else{const br=$('#bar').getBoundingClientRect();sb.style.bottom=(innerHeight-br.top+6)+'px';sb.style.left='6px'}}}
   $('#me').innerHTML=`${avImg(0,'sm')}<span class="nm">${esc(nm(0))}</span>${seatChips(0,kp)}<span style="opacity:.75;white-space:nowrap">${won(0)} St. · ${tot[0]>0?'+':''}${tot[0]} P.</span>`;
   vcAttach();
@@ -1277,7 +1278,7 @@ function render(){
   // Ansage-Knopf
   const b=$('#bAnn');const nx=G.phase==='play'?nextAnn(0):0;
   if(nx){const pt=G.party[0];b.style.display='';b.disabled=false;
-    b.className='ann'+(pt==='Kontra'?' ko':'')+(armed?' armed':'')+(G.turn!==0&&annExpiring(0)?' lastcall':'');
+    b.className='ann'+(pt==='Kontra'?' ko':'')+(armed?' armed':'')+(S.lastHint!==false&&G.turn!==0&&annExpiring(0)?' lastcall':'');
     b.textContent=armed?'✓ '+annLabel(pt,nx)+'?':annLabel(pt,nx);}
   else{b.style.display='none';armed=false}
   $('#bLast').disabled=!G.tricks.length;
@@ -1457,16 +1458,18 @@ function armSlow(){clearTimeout(slowTimer);if(!G||G.phase!=='play'||G.turn!==0||
 // ---------- Sound-Knöpfe (selbst erzeugt: Klänge per Web Audio, Sprüche per Sprachausgabe) ----------
 const SOUNDS=[
   {id:'chicken',e:'🐔',l:'Gack!'},
-  {id:'reich',e:'💰',l:'Ich mach disch zu einem reichen Mann!',tts:'Ich mach disch zu einem reichen Mann!'},
-  {id:'wassagst',e:'🤔',l:'Was sagst?',tts:'Was sagst?'},
+  {id:'reich',e:'💰',l:'Ich mach dich zu einem reichen Mann, Junge.',tts:'Ich mach dich zu einem reichen Mann, Junge.'},
+  {id:'wassagst',e:'🤔',l:'Was sagst du?',tts:'Was sagst du?'},
   {id:'tusch',e:'🥁',l:'Ba-dum-tss!'},
   {id:'fanfare',e:'🎺',l:'Täterätää!'},
-  {id:'spiel',e:'⏰',l:'Spiel endlich!',tts:'Jetzt spiel doch endlich!'}
+  {id:'spiel',e:'⏰',l:'Jetzt spiel doch endlich, Digga.',tts:'Jetzt spiel doch endlich, Digga.'}
 ];
 const TTS_PITCH=[1.45,0.95,0.6,1.1]; // Ratte, Hund, Bär (Häuptling), Legolas
 let SAC=null;
-function sac(){try{SAC=SAC||new(window.AudioContext||window.webkitAudioContext)();if(SAC.state==='suspended')SAC.resume()}catch(e){SAC=null}return SAC}
-document.addEventListener('pointerdown',()=>{sac();if(!window.__ttsOk&&window.speechSynthesis){try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}window.__ttsOk=true}},{passive:true});
+// Andere Musik (z. B. Spotify) soll weiterlaufen: Klänge nur über Web Audio im „ambient“-Modus,
+// der sich mit fremder Wiedergabe mischt (dafür schaltet der iPhone-Lautlos-Schalter sie stumm).
+function mixSession(){try{if(navigator.audioSession&&!(typeof VC!=='undefined'&&VC.on))navigator.audioSession.type='ambient'}catch(e){}}
+function sac(){mixSession();try{SAC=SAC||new(window.AudioContext||window.webkitAudioContext)();if(SAC.state==='suspended')SAC.resume()}catch(e){SAC=null}return SAC}
 function tone(ac,t,type,f0,f1,dur,vol,fq){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
   g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.012);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
   let n=o;if(fq){const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=fq;f.Q.value=3;o.connect(f);n=f}
@@ -1483,8 +1486,11 @@ const FX={
   tusch(ac,t){tone(ac,t,'sine',160,60,.14,.7);tone(ac,t+.16,'sine',140,55,.14,.7);noise(ac,t+.34,.9,.35,5500)},
   fanfare(ac,t){[[392,0,.16],[523,.17,.16],[659,.34,.16],[784,.51,.6]].forEach(([f,d,l])=>{tone(ac,t+d,'sawtooth',f,0,l,.22,f*2.2);tone(ac,t+d,'square',f*1.003,0,l,.08,f*3)})}
 };
-function speak(txt,ch){try{if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='de-DE';
-  const v=speechSynthesis.getVoices().find(v=>/^de(-|_|$)/i.test(v.lang));if(v)u.voice=v;u.pitch=TTS_PITCH[ch]??1;u.rate=1.02;speechSynthesis.speak(u)}catch(e){}}
+function speak(txt,ch){try{if(!window.speechSynthesis)return;
+  const go=()=>{const u=new SpeechSynthesisUtterance(txt);u.lang='de-DE';u.volume=1;
+    const v=speechSynthesis.getVoices().find(v=>/^de(-|_|$)/i.test(v.lang));if(v)u.voice=v;u.pitch=TTS_PITCH[ch]??1;u.rate=1.02;speechSynthesis.speak(u)};
+  // Safari-Fehler: direkt nach cancel() wird speak() verschluckt – daher nur bei Bedarf abbrechen und kurz warten
+  if(speechSynthesis.speaking||speechSynthesis.pending){speechSynthesis.cancel();setTimeout(go,120)}else go()}catch(e){}}
 function playSound(id,txt,ch){
   if(S.sounds===false||AUTO)return;
   const s=SOUNDS.find(x=>x.id===id);
@@ -1506,7 +1512,7 @@ function hostSound(p,d){if(!d||typeof d!=='object')return;const id=String(d.id||
   if(id!=='tts'&&!SOUNDS.some(x=>x.id===id))return;if(id==='tts'&&!txt)return;
   const now=Date.now();MP.lastSnd=MP.lastSnd||{};if(now-(MP.lastSnd[p]||0)<1400)return;MP.lastSnd[p]=now;
   playSound(id,txt,charOf(p));say(p,soundLabel(id,txt));mpEvent({k:'snd',p,id,t:txt})}
-function toggleSndBar(force){const b=$('#sndbar');const open=force!=null?force:b.classList.contains('hidden');
+function toggleSndBar(force){const b=$('#sndbar');const open=force!=null?force:b.classList.contains('hidden');if(open&&S.sounds!==false)sac();
   if(open){b.innerHTML=mySoundList().map((s,i)=>`<button data-i="${i}" title="${esc(s.l)}"><span>${s.e}</span><small>${esc(s.l.length>16?s.l.slice(0,15)+'…':s.l)}</small></button>`).join('');
     b.querySelectorAll('button').forEach(x=>x.addEventListener('click',()=>triggerSound(+x.dataset.i)));}
   b.classList.toggle('hidden',!open);$('#bSnd').classList.toggle('on',open);document.body.classList.toggle('sndopen',open);if(G)render();placeToast()}
@@ -1935,7 +1941,7 @@ function clientApply(sn,own){
   _ctxKey='';sortHand(G.hands[0]);
   E={ended:!!sn.en,extraTotal:sn.xt==null?undefined:sn.xt,names:R.names,soloDone:ra((sn.sd||[0,0,0,0]).map(x=>!!x)),games:(sn.E||[]).map(str=>{const a=str.split(',');return{scores:ra(a.slice(0,4).map(Number)),short:a[4],adv:a[5]!=='0'}})};
   if(MP.lastEv<0)MP.lastEv=sn.ev.reduce((x,e)=>Math.max(x,e.n),0);
-  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='lc'){if(G&&annExpiring(0)&&G.turn!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,4000)}else if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t);else if(e.k==='snd'){const q=rot(e.p);if(q!==0)playSound(e.id,e.t,charOf(q))}}
+  else for(const e of sn.ev)if(e.n>MP.lastEv){MP.lastEv=e.n;if(e.k==='lc'){if(G&&S.lastHint!==false&&annExpiring(0)&&G.turn!==0)toast('⏳ Letzte Chance für „'+annLabel(G.party[0],nextAnn(0))+'“!',false,Math.max(1500,(e.ms||4200)-200))}else if(e.k==='t')toast(e.t,false,6500);else if(e.k==='end'){if(MP.modal!=='evend')playHandKiss(showEveningEnd)}else if(e.k==='s')say(rot(e.p),e.t);else if(e.k==='snd'){const q=rot(e.p);if(q!==0)playSound(e.id,e.t,charOf(q))}}
   if(G.foxActive&&G.foxOwner===0&&MP.foxIdx!==G.idx){MP.foxIdx=G.idx;toast('🦊 Dein Fuchs ist aktiviert – dein zweiter Karo-As ist jetzt die höchste Karte.')}
   if(G.trick.length===0||G.turn!==0)MP.sentPlay=null;
   render();clientModals(false,prevIdx,prevPh);
@@ -2205,7 +2211,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-15 · v37';
+const APP_VERSION='2026-12-20 · v40';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
@@ -2279,8 +2285,9 @@ function showSettings(){
   h+=`<h3>Sonderpunkte</h3>`+cb('sp_fuchs',s.sonder.fuchs,'Fuchs gefangen')+cb('sp_karlchen',s.sonder.karlchen,'Karlchen')+cb('sp_doko',s.sonder.doko,'Doppelkopf (≥ 40 Augen)')+cb('sp_gegenAlte',s.sonder.gegenAlte,'Gegen die Alten');
   h+=`<h3>Sprüche</h3><label class="opt"><span>Freundschaftliches Pöbeln<small>Die Mitspieler kommentieren Stiche, Füchse, Ansagen & Ergebnisse</small></span><select id="banter">${['aus','selten','normal','oft'].map(o=>`<option value="${o}" ${s.banter===o?'selected':''}>${o[0].toUpperCase()+o.slice(1)}</option>`).join('')}</select></label>`;
   if(!IN_CLAUDE)h+=`<h3>Online-Tisch</h3><p style="font-size:13px;opacity:.7">Leer lassen = öffentlicher Server. Eigener Server (z. B. kostenloser HiveMQ-Cloud-Zugang): alle am Tisch müssen dasselbe eintragen.</p><label class="opt"><span>Server-Adresse</span><input type="text" id="mqttUrl" placeholder="wss://…:8884/mqtt" value="${esc(s.mqttUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="mqttUser" value="${esc(s.mqttUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="mqttPass" value="${esc(s.mqttPass||'')}"></label><h3>Sprachchat (optional)</h3><p style="font-size:13px;opacity:.7">Nur nötig, wenn ihr euch im Mobilfunknetz nicht hört: TURN-Server (z. B. kostenloser Metered-Zugang). Alle am Tisch sollten dasselbe eintragen.</p><label class="opt"><span>TURN-Adresse(n)</span><input type="text" id="turnUrl" placeholder="turn:…:443?transport=tcp" value="${esc(s.turnUrl||'')}" style="max-width:190px"></label><label class="opt"><span>Benutzer</span><input type="text" id="turnUser" value="${esc(s.turnUser||'')}"></label><label class="opt"><span>Passwort</span><input type="text" id="turnPass" value="${esc(s.turnPass||'')}"></label>`;
-  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('sounds',s.sounds!==false,'Sounds abspielen','Sound-Knöpfe (🔊) von dir und den anderen am Tisch sowie Huhn-Gegacker bei „Chicken Win“/„Feige Hühner“')+`<label class="opt" style="display:block"><span>Eigene Sound-Sprüche (🔊-Leiste, je Zeile einer, höchstens 4 – werden vorgelesen)</span><textarea id="mySnd" rows="3" maxlength="260" style="width:100%;margin-top:6px;font-size:16px" placeholder="z. B. Das war ja wohl nix!">${esc((s.mySnd||[]).join('\n'))}</textarea></label>`+cb('turnBadge',s.turnBadge!==false,'Schild „Du bist dran!“','Goldenes Hinweisschild über deiner Leiste, wenn du am Zug bist – der goldene Rahmen um deine Karten bleibt immer')+cb('handFan',!!s.handFan,'Karten gefächert halten','Wie ein echtes Blatt leicht geschwungen in der Hand – sonst in einer geraden Reihe')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
+  h+=`<h3>Bedienung</h3>`+cb('showTrump',s.showTrump,'Trümpfe farbig markieren')+cb('lastHint',s.lastHint!==false,'Hinweis „Letzte Chance …“','Goldenes Pulsieren des Ansage-Knopfs und Hinweistext kurz vor Ablauf einer Ansage-Frist. Die Bedenkzeit selbst bleibt auch ohne Hinweis.')+cb('sndBtn',s.sndBtn!==false,'Sound-Knopf 🔊 am Online-Tisch','Nur im Mehrspieler-Modus – gegen den Computer gibt es den Knopf nie')+cb('sounds',s.sounds!==false,'Sounds abspielen','Sound-Knöpfe (🔊) von dir und den anderen am Tisch sowie Huhn-Gegacker bei „Chicken Win“/„Feige Hühner“')+`<label class="opt" style="display:block"><span>Eigene Sound-Sprüche (🔊-Leiste, je Zeile einer, höchstens 4 – werden vorgelesen)</span><textarea id="mySnd" rows="3" maxlength="260" style="width:100%;margin-top:6px;font-size:16px" placeholder="z. B. Das war ja wohl nix!">${esc((s.mySnd||[]).join('\n'))}</textarea></label>`+cb('turnBadge',s.turnBadge!==false,'Schild „Du bist dran!“','Goldenes Hinweisschild über deiner Leiste, wenn du am Zug bist – der goldene Rahmen um deine Karten bleibt immer')+cb('handFan',!!s.handFan,'Karten gefächert halten','Wie ein echtes Blatt leicht geschwungen in der Hand – sonst in einer geraden Reihe')+cb('vibrate',s.vibrate!==false,'Vibrieren, wenn du dran bist','Nur auf Android – das iPhone erlaubt Web-Apps keine Vibration')+cb('confirmTap',s.confirmTap,'Karte erst antippen, dann bestätigen','Schützt vor Fehlwürfen')+
     `<label class="opt"><span>Spielstärke der Computer</span><select id="botLevel"><option value="1" ${+s.botLevel===1?'selected':''}>Einsteiger</option><option value="2" ${+s.botLevel===2?'selected':''}>Fortgeschritten</option><option value="3" ${!s.botLevel||+s.botLevel===3?'selected':''}>Profi</option></select></label><p style="font-size:12px;opacity:.65;margin:-4px 0 8px">Einsteiger spielen aus dem Bauch und machen typische Anfängerfehler. Fortgeschrittene spielen sauber nach den gängigen Faustregeln, rechnen aber nicht voraus. Profis zählen alles mit, rechnen Spielverläufe durch und deuten euer Spiel.</p>`+
+    `<label class="opt"><span>Bedenkzeit vor Ablauf einer Ansage-Frist</span><select id="lastWait">${[[2000,'2 Sekunden'],[3000,'3 Sekunden'],[4200,'4 Sekunden (Standard)'],[6000,'6 Sekunden'],[8000,'8 Sekunden'],[10000,'10 Sekunden']].map(([v,l])=>`<option value="${v}" ${(s.lastWait!=null?+s.lastWait:4200)===v?'selected':''}>${l}</option>`).join('')}</select></label>`+
     `<label class="opt"><span>Tempo der Mitspieler</span><select id="speed"><option value="slow" ${s.speed==='slow'?'selected':''}>Gemütlich</option><option value="normal" ${s.speed==='normal'?'selected':''}>Normal</option><option value="fast" ${s.speed==='fast'?'selected':''}>Schnell</option></select></label>`;
   h+=`<div class="btns"><button data-act="reset">Standard</button>${HOME}<button data-act="x">← Zurück</button><button class="primary" data-act="save">Speichern</button></div>`;
   openModal(h);
@@ -2290,10 +2297,10 @@ function showSettings(){
     S.pflichtAugen=Math.max(1,Math.min(44,parseInt(g('pflichtAugen').value)||30));
     S.gpr=Math.max(1,Math.min(12,parseInt(g('gpr').value)||4));S.rounds=Math.max(1,Math.min(20,parseInt(g('rounds').value)||5));
     if(g('mySnd'))S.mySnd=g('mySnd').value.split('\n').map(x=>cleanMsg(x).slice(0,60)).filter(Boolean).slice(0,4);
-    for(const k of['sounds','turnBadge','handFan','tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
+    for(const k of['lastHint','sndBtn','sounds','turnBadge','handFan','tieRamsch','openEnd','vibrate','feigheit','pflichtsolo','armut','ramsch','sau','pflicht','dullen','zweiteDulle','dulleLetzter','fuchsAktiv','hochzeit','soloistLeads','showTrump','confirmTap'])S[k]=g(k).checked;
     {const o=document.querySelector('.avpick[data-seat="me"] img.on');const nmK=o?+o.dataset.k:S.me;if(E&&E.games.length&&nmK!==S.me)S.pendingMe=nmK;else{S.me=nmK;S.pendingMe=null}}
     applyMe();
-    S.speed=g('speed').value;S.botLevel=+g('botLevel').value||3;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
+    S.speed=g('speed').value;if(g('lastWait'))S.lastWait=+g('lastWait').value;S.botLevel=+g('botLevel').value||3;if(g('mqttUrl')){S.mqttUrl=g('mqttUrl').value.trim();S.mqttUser=g('mqttUser').value.trim();S.mqttPass=g('mqttPass').value}if(g('turnUrl')){S.turnUrl=g('turnUrl').value.trim();S.turnUser=g('turnUser').value.trim();S.turnPass=g('turnPass').value}S.banter=g('banter').value;
     for(const k of Object.keys(SOLOS))S.solos[k]=g('solo_'+k).checked;
     for(const k of Object.keys(S.sonder))S.sonder[k]=g('sp_'+k).checked;
     if(G&&!E.games.length&&G.phase==='vorbehalt'){G.R.avatars=S.avatars.slice()}
