@@ -682,7 +682,7 @@ function botTurn(p){
   const t0=performance.now(),want=thinkTime(p),g=G,tl=G.trick.length,tn=G.tricks.length;
   MC_BUDGET=Math.min(1100,Math.max(420,want-80));
   // Einsteiger kennen die feineren Konventionen (Kontra schmiert, keine Dame an 2 …) noch nicht
-  RV=window.__RV?window.__RV[p]:(botLevel(p)===1?1:2);
+  RV=window.__RV?window.__RV[p]:(botLevel(p)===1?1:2);XV=window.__XV?window.__XV[p]:2;
   let d;try{const lv=botLevel(p);d=lv===1?{card:noviceChoose(p),ann:noviceAnn(p)}:lv===2?advDecide(p):mcDecide(p)}catch(e){console.error(e);d={card:botChoose(p),ann:0}}
   let wait=Math.max(0,want-(performance.now()-t0)-40);
   // Kurze Pause vor dem Ausspielen, wenn ein Mensch gerade seine letzte Chance für eine Ansage hat
@@ -698,7 +698,7 @@ function botTurn(p){
 }
 const byPow=(a,b)=>power(a)-power(b);
 // Regelwerk der Faustregeln (2 = überarbeitet nach Doko-Faustregeln/Fehlerlisten, 1 = alt; nur für Vergleichstests)
-let RV=2;
+let RV=2,XV=2;
 // Wie viele Karten einer Fehlfarbe sind noch bei den anderen (nicht gespielt, nicht in meiner Hand)?
 function fehlOutside(p,s){const seen=seenIds();G.hands[p].forEach(c=>seen.add(c.id));return makeDeck(G.R).filter(c=>c.s===s&&!isTrump(c)&&!seen.has(c.id)).length}
 function schmier(L){let b=L[0],bs=-1e9;for(const c of L){const s=EYES[c.r]*(isFox(c)?1.6:1)-(isTrump(c)&&rel(c)>=0.45?40:0)-(isSuperFox(c)?99:0)-(RV>=2&&!isTrump(c)&&c.r==='A'?6.5:0);if(s>bs){bs=s;b=c}}return b}
@@ -908,6 +908,14 @@ function histWeight(w,p){
     const T=makeDeck(REAL.R).filter(isTrump).length;
     if(T>0){const t=orig.filter(isTrump).length;const need=T<=8?4:7;if(t<need)prior=Math.pow(0.5,need-t)}
   }
+  // Vorwissen aus Ansagen: Wer freiwillig Re/Kontra (oder mehr) sagt, hat meist viele und hohe Trümpfe
+  if(XV>=2&&(REAL.mode.kind==='normal'||REAL.mode.kind==='hochzeit'||(REAL.mode.kind==='solo'&&REAL.mode.stille))){
+    for(let q=0;q<4;q++){if(q===p||!(REAL.annBy[q]>=1))continue;
+      const orig=w[q].slice();hist.forEach(x=>{if(x.p===q)orig.push(x.c)});
+      const t=orig.filter(isTrump).length,hi=orig.filter(c=>(c.s==='H'&&c.r==='T')||(c.r==='D'&&(c.s==='C'||c.s==='S'))).length;
+      const k=REAL.annBy[q]>=2?0.42:0.3;prior*=Math.exp(k*Math.max(-3,Math.min(4,t-6)))*(1+0.3*hi);
+    }
+  }
   if(!hist.length||REAL.mode.sau||REAL.mode.kind==='sau'||REAL.mode.kind==='ramsch'||REAL.mode.kind==='armut')return prior;
   const hands=w.map(h=>h.slice());hist.forEach(x=>hands[x.p].push(x.c));
   const hzm=REAL.mode.kind==='hochzeit';
@@ -965,6 +973,14 @@ function mcDecide(p,exact){
   }finally{G=REAL;SIM=false}
   if(!n)return{card:botChoose(p),ann:0};
   if(lv===2&&wsum>0){const tau=0.9*wsum;for(let i=0;i<L.length;i++){const e=gauss()*tau;sum[i]+=e;sumA[i]+=e+gauss()*tau*0.5}}
+  // Fuchs nicht verschenken: Ein Karo-As in einen Stich, den es nicht selbst gewinnt und den kein bekannter Partner hält,
+  // ist eine Wette auf einen Partner, der noch übersticht. Die Rechnung überschätzt solche Wetten leicht – daher ein Abschlag.
+  if(XV>=2&&C().fox&&G.mode.kind!=='ramsch'&&wsum>0&&L.some(x=>!isFox(x))){const kp=knownParties(p),my=G.party[p];
+    for(let i=0;i<L.length;i++){const c=L[i];if(!isFox(c)||isSuperFox(c))continue;let pen=0;
+      if(!G.trick.length){if(!(hand.filter(isFox).length===2&&G.firstFoxId===null))pen=0.4}
+      else{const wp=G.trick[trickWinner(G.trick,false)].p,fw=trickWinner(G.trick.concat([{p,c}]),false)===G.trick.length;if(!fw&&kp[wp]!==my)pen=0.7}
+      sum[i]-=pen*wsum;sumA[i]-=pen*wsum}}
+  if(window.__mcDbg)window.__mcLast={n,cards:L.map(c=>key(c)),avg:sum.map(x=>+(x/wsum).toFixed(3))};
   let bi=0;for(let i=1;i<L.length;i++)if(sum[i]>sum[bi])bi=i;
   let card=L[bi],ann=0;
   if(nx){let ai=0;for(let i=1;i<L.length;i++)if(sumA[i]>sumA[ai])ai=i;
@@ -2211,7 +2227,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-20 · v40';
+const APP_VERSION='2026-12-22 · v41';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
