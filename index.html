@@ -191,6 +191,9 @@ video.av.vid{object-fit:cover;background:#000;width:64px;height:64px}video.av.vi
 .vbtabs button.on{background:var(--gold);color:#1d1a10}
 .vbtabs button:disabled{opacity:.3}
 .vbhead{font-size:12.5px;opacity:.75;margin:2px 2px 6px}
+#modal.top .vb.drei{grid-template-columns:repeat(3,1fr)}#modal.top .vb.drei button{padding:10px 2px;font-size:clamp(12px,3.4vw,14px);white-space:nowrap}
+@media (orientation:landscape) and (max-height:600px){#modal.top .vb.drei{grid-template-columns:repeat(5,1fr)}#modal.top .vb.drei button{padding:8px 2px}}
+.vbout{font-size:16.5px;color:var(--gold);margin:6px 2px 1px}.chip.lead{background:var(--gold);color:#1d1a10}
 .vbgo{display:flex;justify-content:flex-end;margin-top:8px}.vbgo button{min-width:200px;padding:11px 18px}
 .vb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .vb button{padding:12px 8px}
@@ -1585,7 +1588,7 @@ function showPend(){
   if(pd.type==='armAsk'){
     const a=isClient()?G.armP:G.arm.player;
     const nn=isClient()?(G.armN||0):G.arm.cards.length;
-    openModal(`<h2>Armut von ${esc(nm(a))}</h2><p>${esc(nm(a))} gibt ${nn} ${nn===1?'Trumpf':'Trümpfe'} ab. Nimmst du an, bekommst du ${nn===1?'ihn':'sie'}, gibst ${nn} beliebige ${nn===1?'Karte':'Karten'} zurück und spielst mit ${esc(nm(a))} zusammen Re. Die Vorhand bleibt, wie sie ist.</p>
+    openModal(`<h2>Armut von ${esc(nm(a))}</h2><p>${esc(nm(a))} gibt ${nn} ${nn===1?'Trumpf':'Trümpfe'} ab. Nimmst du an, bekommst du ${nn===1?'ihn':'sie'}, gibst ${nn} beliebige ${nn===1?'Karte':'Karten'} zurück und spielst mit ${esc(nm(a))} zusammen Re. </p>${vorhandHead()}
       <div class="btns"><button data-act="no">Ablehnen</button><button class="primary" data-act="yes">Annehmen</button></div>`,true,'pend');
     bindActs({yes:()=>pendSend(true),no:()=>pendSend(false)});return;
   }
@@ -1712,6 +1715,7 @@ function seatChips(p,kp){
   if(isAwaySeat(p))h+='<span class="chip ann">📴 weg</span>';
   h+=vcChip(p)+learnChip(p);
   if(G.dealer===p)h+='<span class="chip dealer">Geber</span>';
+  if((G.phase==='vorbehalt'||G.phase==='armut'||(G.phase==='play'&&!G.tricks.length&&!G.trick.length))&&vorhand()===p)h+=`<span class="chip lead">▶ ${p===0?'Du kommst':'kommt'} raus</span>`;
   if(G.hz&&G.hz.player===p&&G.phase!=='vorbehalt')h+='<span class="chip hz">Hochzeit</span>';
   if(G.annBy[p])h+=(LM&&p===0?'':`<span class="chip ${G.party[p]}">${G.party[p]}!</span>`)+(G.annBy[p]>1?`<span class="chip ann">${ANNSHORT[G.annBy[p]]}</span>`:'');
   if(G.phase!=='vorbehalt'&&G.mode.kind==='solo'&&!G.mode.stille&&G.mode.player===p)h+='<span class="chip hz">Solo</span>';
@@ -1817,13 +1821,16 @@ function toast(t,pub,dur){
   while(tw.children.length>2)tw.firstChild.remove();placeToast();
   setTimeout(()=>d.remove(),AUTO?10:(dur||(pub?6500:3200)));
 }
-function openModal(html,top,kind){if(MP)MP.modal=kind||null;const m=$('#modal');m.className=top?'top':'';fitTop();
+function openModal(html,top,kind,ref,max){if(MP)MP.modal=kind||null;const m=$('#modal');m.className=top?'top':'';fitTop();
   m.dataset.cl=/data-act="x"/.test(html)?'1':'';
   if(/data-act="x"/.test(html))html='<div class="mxw"><button class="mx" data-act="x" aria-label="Schließen">✕</button></div>'+html;
-  $('#mbox').innerHTML=html;$('#mbox').scrollTop=0}
+  $('#mbox').innerHTML=html;$('#mbox').scrollTop=0;m.dataset.ref=ref||0;m.dataset.max=max||0;placeTop()}
+// Kleine Dialoge sitzen mittig zwischen Kopfzeile und eigenen Karten. ref = mittlere, max = größte Höhe der Reiter: So bleibt die Oberkante beim Umschalten stehen und alles hat Platz
+function placeTop(){const m=$('#modal'),b=$('#mbox');if(m.className!=='top'){b.style.marginTop='';return}
+  const c=getComputedStyle(m),free=m.clientHeight-parseFloat(c.paddingTop)-parseFloat(c.paddingBottom);b.style.marginTop='0px';const h=b.offsetHeight;b.style.marginTop=Math.max(0,Math.round(Math.min((free-(+m.dataset.ref||h))/2,free-Math.max(h,+m.dataset.max||0))))+'px'}
 // Kleine Dialoge (Vorbehalt, Armut …) lassen die Kopfzeile mit Menü und Block frei
 function fitTop(){document.documentElement.style.setProperty('--hdh',Math.ceil(document.querySelector('header').getBoundingClientRect().bottom)+'px')}
-window.addEventListener('resize',fitTop);
+window.addEventListener('resize',()=>{fitTop();placeTop()});
 // Zurück ins Spiel – ein noch offener Vorbehalt- oder Armut-Dialog kommt wieder
 function backToGame(){if(G&&(G.phase==='vorbehalt'||(G.pend&&G.pend.p===0)))resume();else closeModal()}
 function closeModal(){$('#modal').className='hidden'}
@@ -2476,24 +2483,31 @@ function showChicken(feige,done){
 }
 /* ================= Dialoge ================= */
 let vbTab=null;
+// Wer spielt zum ersten Stich aus? Vor dem Spiel: links vom Geber, in der Zusatzrunde der Solist
+const vorhand=()=>G.phase==='play'?G.turn:G.forced!=null&&G.R.soloistLeads?G.forced:(G.dealer+1)%4;
+function vorhandHead(solo){
+  const v=vorhand(),pos=(4-v)%4,all=solo&&G.R.soloistLeads;
+  return`<div class="vbout">${all?'▶ Mit einem Solo kommst <b>du</b> raus':v===0?'▶ <b>Du</b> kommst raus':`▶ <b>${esc(nm(v))}</b> kommt raus`}</div><div class="vbhead">${all||!pos?'':`Du bist als ${['','Zweiter','Dritter','Letzter'][pos]} dran · `}Geber: <b>${esc(nm(G.dealer))}</b></div>`}
 function showVorbehalt(){
   const h=G.hands[0];const two=countCD(h)===2;
   if(G.forced===0){let b2='';for(const k of Object.keys(SOLOS))if(G.R.solos[k])b2+=`<button data-act="v" data-v="solo:${k}">${SOLOS[k]}</button>`;
-    openModal(`<h2>Zusatzrunde – dein Solo</h2><p>Du hast an diesem Abend noch kein Solo gespielt. Wähle jetzt dein Solo:</p><div class="vb">${b2}</div>`,true,'vb');
+    openModal(`<h2>Zusatzrunde – dein Solo</h2>${vorhandHead()}<p>Du hast an diesem Abend noch kein Solo gespielt. Wähle jetzt dein Solo:</p><div class="vb">${b2}</div>`,true,'vb');
     bindActs({v:b=>{if(isClient()){sendIntent('vb',b.dataset.v);openModal('<h2>Gewählt</h2><p>Warte …</p>',true,'vb')}else resolveVorbehalt(b.dataset.v)}});return}
   const canH=two&&G.R.hochzeit,canA=G.R.armut&&normTrumps(h)<=3,solos=Object.keys(SOLOS).filter(k=>G.R.solos[k]);
   const pfl=G.R.pflichtsolo&&E.soloDone&&!E.soloDone[0];
   let tab=vbTab&&vbTab.idx===G.idx?vbTab.t:'gesund';
-  const draw=()=>{
+  const html=tab=>{
     const tabs=[['gesund','Gesund',true],['solo','Solo',solos.length>0],['hochzeit','Hochzeit',canH],['armut','Armut',canA],['zorn','Zorn',true]];
     let body='';
     if(tab==='gesund')body=`<p>${two?'Du hast beide ♣D – mit „Gesund“ spielst du eine stille Hochzeit (allein).':'Normalspiel ohne Vorbehalt.'}</p><div class="vbgo"><button class="primary" data-act="v" data-v="gesund">Gesund ansagen</button></div>`;
-    else if(tab==='solo')body=`<div class="vb">${solos.map(k=>`<button data-act="v" data-v="solo:${k}">${SOLOS[k]}</button>`).join('')}</div>${pfl?'<p>Du hast heute noch kein Solo gespielt.</p>':''}`;
+    else if(tab==='solo')body=`<div class="vb drei">${solos.map(k=>`<button data-act="v" data-v="solo:${k}">${SOLOS[k]}</button>`).join('')}</div>${pfl?'<p>Du hast heute noch kein Solo gespielt.</p>':''}`;
     else if(tab==='hochzeit')body=`<p>Du hast beide ♣D. Wer den ersten Fehlstich macht, spielt mit dir.</p><div class="vbgo"><button class="primary" data-act="v" data-v="hochzeit">💍 Hochzeit ansagen</button></div>`;
     else if(tab==='armut')body=`<p>Du hast nur ${normTrumps(h)} ${normTrumps(h)===1?'Trumpf':'Trümpfe'} und gibst ${normTrumps(h)===1?'ihn':'sie'} ab.</p><div class="vbgo"><button class="primary" data-act="v" data-v="armut">🪙 Armut ansagen</button></div>`;
     else body=`<p>Zeig den anderen, was du von deinem Blatt hältst. Danach wählst du trotzdem noch.</p><div class="vbgo"><button class="primary" data-act="zorn">😡 Zorn zeigen</button></div>`;
-    openModal(`<div class="vbtabs">${tabs.map(([k,l,ok])=>`<button class="${k===tab?'on':''}" data-act="tab" data-k="${k}" ${ok?'':'disabled'}>${l}</button>`).join('')}</div>
-      <div class="vbhead">Geber: <b>${esc(nm(G.dealer))}</b> · Dein Blatt siehst du unten</div>${coachVb()}${body}`,true,'vb');
+    return`<div class="vbtabs">${tabs.map(([k,l,ok])=>`<button class="${k===tab?'on':''}" data-act="tab" data-k="${k}" ${ok?'':'disabled'}>${l}</button>`).join('')}</div>
+      ${vorhandHead(tab==='solo')}${coachVb()}${body}`};
+  const draw=()=>{
+    const hoch=t=>{openModal(html(t),true,'vb');return $('#mbox').offsetHeight},a=hoch('gesund'),b=hoch('solo');openModal(html(tab),true,'vb',(a+b)/2,Math.max(a,b));
     bindActs({tab:b=>{tab=b.dataset.k;vbTab={idx:G.idx,t:tab};draw()},
       zorn:()=>{const now=Date.now();if(now-(vbTab&&vbTab.z||0)<2500)return;vbTab={idx:G.idx,t:tab,z:now};
         if(isClient())sendIntent('say','😡 Zornig!');else{say(0,'😡 Zornig!');botReply(0)}},
@@ -2702,7 +2716,7 @@ function showWho(after,title){
   openModal(h);bindActs({pick:b=>{S.me=+b.dataset.k;S.pendingMe=null;applyMe();save();after()}});
 }
 function startNewEvening(){if(isHostMP()){E=newEvening();G=null;save();newGame();return}if(isClient())return;showWho(()=>{if(typeof S.pendingMe==='number'){S.me=S.pendingMe;S.pendingMe=null;applyMe()}E=newEvening();G=null;save();newGame()},'Neuer Abend – wer bist du?')}
-const APP_VERSION='2026-12-31 · v44';
+const APP_VERSION='2027-01-01 · v45';
 async function forceUpdate(){
   toast('Lade neueste Version …');
   try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}}catch(e){}
